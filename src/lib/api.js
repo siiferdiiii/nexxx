@@ -1333,6 +1333,28 @@ export async function adminSavePaymentProduct(payload) {
     return created;
   }
 
+  // Kunci keamanan Co-Admin: verifikasi bahwa Co-Admin tidak mengubah checkout_url
+  const { data: authRes } = await supabase.auth.getUser();
+  const callerUid = authRes?.user?.id;
+  if (callerUid) {
+    const [profRes, existProdRes] = await Promise.all([
+      supabase.from('profiles').select('role').eq('id', callerUid).maybeSingle(),
+      supabase
+        .from('payment_products')
+        .select('checkout_url')
+        .eq('tryout_id', tryoutId)
+        .maybeSingle(),
+    ]);
+    const callerRole = profRes.data?.role;
+    const prevUrl = String(existProdRes.data?.checkout_url || '').trim();
+    if (callerRole !== 'admin') {
+      if (payload.onlyUpdatingUrl || clean.checkout_url !== prevUrl) {
+        throw new Error('Hanya Admin Utama yang dapat mengisi atau mengubah URL checkout produk.');
+      }
+      clean.checkout_url = prevUrl;
+    }
+  }
+
   const { data, error } = await supabase
     .from('payment_products')
     .upsert(
@@ -1466,6 +1488,92 @@ export async function adminManualGrantTryout({ email, tryoutId, days = 30 }) {
   const json = await resp.json().catch(() => ({}));
   if (!resp.ok || !json.ok) {
     throw new Error(json.error || `Gagal mengaktifkan paket (HTTP ${resp.status}).`);
+  }
+  return json;
+}
+
+// ============================================================================
+// USER ROLE MANAGEMENT & MANUAL PASSWORD RESET (ZERO EMAIL QUOTA)
+// ============================================================================
+export async function adminSetUserRole(targetUserId, newRole) {
+  const cleanRole = String(newRole || '').trim().toLowerCase();
+  if (cleanRole !== 'student' && cleanRole !== 'coadmin') {
+    throw new Error('Peran hanya dapat diubah menjadi Peserta (student) atau Co-Admin (coadmin).');
+  }
+
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const caller = store.profiles.find((p) => p.id === store.currentUserId);
+    if (!caller || caller.role !== 'admin') {
+      throw new Error('Co-Admin tidak memiliki izin untuk mengubah peran pengguna.');
+    }
+    if (targetUserId === caller.id) {
+      throw new Error('Kamu tidak dapat mengubah peran akun Admin Utama milikmu sendiri.');
+    }
+    const idx = store.profiles.findIndex((p) => p.id === targetUserId);
+    if (idx < 0) throw new Error('Peserta tidak ditemukan.');
+    if (store.profiles[idx].role === 'admin') {
+      throw new Error('Peran Admin Utama tidak dapat diubah.');
+    }
+    store.profiles[idx] = { ...store.profiles[idx], role: cleanRole };
+    writeDemoStore(store);
+    return store.profiles[idx];
+  }
+
+  const { data: sessionRes } = await supabase.auth.getSession();
+  const token = sessionRes?.session?.access_token;
+  if (!token) throw new Error('Sesi login tidak ditemukan. Silakan masuk ulang.');
+
+  const resp = await fetch('/api/admin-users', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      action: 'set_role',
+      target_user_id: targetUserId,
+      new_role: cleanRole,
+    }),
+  });
+
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok || !json.ok) {
+    throw new Error(json.error || `Gagal mengubah peran pengguna (HTTP ${resp.status}).`);
+  }
+  return json.profile;
+}
+
+export async function adminResetUserPassword(targetUserId, newPassword) {
+  const cleanPass = String(newPassword || '');
+  if (cleanPass.length < 6) {
+    throw new Error('Kata sandi baru minimal harus 6 karakter.');
+  }
+
+  if (isDemoModeActive()) {
+    return { ok: true };
+  }
+
+  const { data: sessionRes } = await supabase.auth.getSession();
+  const token = sessionRes?.session?.access_token;
+  if (!token) throw new Error('Sesi login tidak ditemukan. Silakan masuk ulang.');
+
+  const resp = await fetch('/api/admin-users', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      action: 'reset_password',
+      target_user_id: targetUserId,
+      new_password: cleanPass,
+    }),
+  });
+
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok || !json.ok) {
+    throw new Error(json.error || `Gagal mereset kata sandi (HTTP ${resp.status}).`);
   }
   return json;
 }

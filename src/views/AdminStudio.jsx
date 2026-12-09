@@ -16,6 +16,10 @@ import {
   Trophy,
   Check,
   X,
+  KeyRound,
+  Eye,
+  EyeOff,
+  RefreshCw,
 } from 'lucide-react';
 import AdminLynkTab from './AdminLynkTab.jsx';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
@@ -34,6 +38,8 @@ import {
   adminGenerateVouchers,
   adminDeleteVoucher,
   adminFetchStudents,
+  adminSetUserRole,
+  adminResetUserPassword,
   fetchLeaderboard,
   adminDeleteAttempt,
 } from '../lib/api.js';
@@ -92,8 +98,15 @@ async function copyClipboard(text) {
   }
 }
 
-export default function AdminStudio({ passingGrades, onExitToStudent }) {
+function generateRandomPass() {
+  const digits = Math.floor(100000 + Math.random() * 900000);
+  return `Nxr-${digits}`;
+}
+
+export default function AdminStudio({ currentUser, passingGrades, onExitToStudent }) {
   const { notify, confirm } = useFeedback();
+  const userRole = currentUser?.role || 'admin';
+  const isFullAdmin = userRole === 'admin';
 
   const [tab, setTabState] = useState(() => {
     if (typeof window === 'undefined') return 'tryouts';
@@ -145,6 +158,14 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
   // Students state
   const [studentQuery, setStudentQuery] = useState('');
   const [students, setStudents] = useState([]);
+  const [roleBusyId, setRoleBusyId] = useState(null);
+
+  // Manual Password Reset Modal state (bypass Brevo SMTP limit)
+  const [resetTarget, setResetTarget] = useState(null);
+  const [resetPass, setResetPass] = useState('');
+  const [showResetPass, setShowResetPass] = useState(true);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [resetDonePass, setResetDonePass] = useState(null);
 
   const loadTryouts = useCallback(
     async ({ silent = false } = {}) => {
@@ -418,13 +439,81 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
     notify.success('Data hasil dihapus.');
   };
 
+  const handleChangeUserRole = async (studentRow, nextRole) => {
+    if (!isFullAdmin || nextRole === studentRow.role) return;
+    const toCoadmin = nextRole === 'coadmin';
+    const ok = await confirm({
+      title: toCoadmin
+        ? `Jadikan "${studentRow.full_name || studentRow.email}" sebagai Co-Admin?`
+        : `Ubah "${studentRow.full_name || studentRow.email}" kembali menjadi Peserta?`,
+      description: toCoadmin
+        ? 'Co-Admin dapat mengakses seluruh fitur Admin Studio (kelola soal, voucher, transaksi, & reset sandi peserta), KECUALI mengubah URL checkout produk Lynk.id dan mengubah peran akun peserta.'
+        : 'Akun ini tidak lagi memiliki akses ke panel Admin Studio dan kembali menjadi akun Peserta biasa.',
+      confirmLabel: toCoadmin ? 'Angkat Jadi Co-Admin' : 'Ubah Jadi Peserta',
+      tone: toCoadmin ? 'primary' : 'danger',
+    });
+    if (!ok) return;
+
+    setRoleBusyId(studentRow.id);
+    try {
+      const updated = await adminSetUserRole(studentRow.id, nextRole);
+      setStudents((prev) =>
+        prev.map((item) =>
+          item.id === studentRow.id ? { ...item, role: updated?.role || nextRole } : item
+        )
+      );
+      notify.success(
+        toCoadmin
+          ? `${studentRow.full_name || studentRow.email} kini berstatus Co-Admin!`
+          : `Peran ${studentRow.full_name || studentRow.email} dikembalikan menjadi Peserta.`
+      );
+    } catch (err) {
+      notify.error(err.message || 'Gagal mengubah peran pengguna.');
+    } finally {
+      setRoleBusyId(null);
+    }
+  };
+
+  const openResetPasswordModal = (studentRow) => {
+    setResetTarget(studentRow);
+    setResetPass(generateRandomPass());
+    setShowResetPass(true);
+    setResetDonePass(null);
+  };
+
+  const handleConfirmResetPassword = async (e) => {
+    e.preventDefault();
+    if (!resetTarget) return;
+    if (resetPass.length < 6) {
+      notify.error('Kata sandi baru minimal 6 karakter.');
+      return;
+    }
+    setResetBusy(true);
+    try {
+      await adminResetUserPassword(resetTarget.id, resetPass);
+      setResetDonePass(resetPass);
+      notify.success(`Kata sandi ${resetTarget.email} berhasil diperbarui tanpa kuota email!`);
+    } catch (err) {
+      notify.error(err.message || 'Gagal mereset kata sandi.');
+    } finally {
+      setResetBusy(false);
+    }
+  };
+
   return (
     <div className="adm-page">
       {/* Compact Responsive Admin Header */}
       <header className="adm-header">
         <div className="adm-header-top">
           <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
-            <BrandLogo size={34} label="Nexora Studio" badge={{ text: 'ADMIN', tone: 'tag-accent' }} />
+            <BrandLogo
+              size={34}
+              label="Nexora Studio"
+              badge={{
+                text: isFullAdmin ? 'ADMIN' : 'CO-ADMIN',
+                tone: isFullAdmin ? 'tag-accent' : 'tag-cobalt',
+              }}
+            />
 
             <nav className="adm-tabs-desktop" aria-label="Menu Admin Desktop">
               {ADMIN_TABS.map((item) => {
@@ -1627,9 +1716,11 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
             <div className="adm-toolbar-row">
               <div>
-                <h2 style={{ fontSize: '21px', fontWeight: 800 }}>Direktori Akun Peserta</h2>
+                <h2 style={{ fontSize: '21px', fontWeight: 800 }}>Direktori Akun Peserta & Co-Admin</h2>
                 <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
-                  Cari nama atau email peserta terdaftar beserta kategori formasi yang mereka gunakan.
+                  {isFullAdmin
+                    ? 'Atur peran Co-Admin secara manual dan reset kata sandi peserta secara instan tanpa memakai kuota email Brevo.'
+                    : 'Cari akun peserta terdaftar dan bantu reset kata sandi peserta secara manual bila email reset sedang penuh.'}
                 </p>
               </div>
               <div className="adm-toolbar-controls">
@@ -1656,94 +1747,179 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
                     <th>Formasi SKD</th>
                     <th>Target</th>
                     <th>Terdaftar</th>
+                    <th>Tindakan Manual</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {students.map((s) => (
-                    <tr key={s.id}>
-                      <td>
-                        <strong>{s.full_name || '-'}</strong>
-                      </td>
-                      <td className="mono" style={{ fontSize: '13px' }}>
-                        {s.email}
-                      </td>
-                      <td>
-                        <span
-                          className={`tag ${
-                            s.role === 'admin'
-                              ? 'tag-accent'
-                              : s.role === 'coadmin'
-                              ? 'tag-cobalt'
-                              : 'tag-neutral'
-                          }`}
-                        >
-                          {s.role}
-                        </span>
-                      </td>
-                      <td style={{ textTransform: 'capitalize' }}>{s.formation_type || 'umum'}</td>
-                      <td className="mono" style={{ textTransform: 'uppercase' }}>
-                        {s.target_exam || 'cpns'}
-                      </td>
-                      <td style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>
-                        {s.created_at
-                          ? new Date(s.created_at).toLocaleDateString('id-ID')
-                          : '-'}
-                      </td>
-                    </tr>
-                  ))}
+                  {students.map((s) => {
+                    const isSelf = s.id === currentUser?.id;
+                    const canEditRole = isFullAdmin && s.role !== 'admin' && !isSelf;
+                    const canResetPass =
+                      s.role !== 'admin' &&
+                      !isSelf &&
+                      (isFullAdmin || s.role === 'student');
+
+                    return (
+                      <tr key={s.id}>
+                        <td>
+                          <strong>{s.full_name || '-'}</strong>
+                          {isSelf && (
+                            <span className="tag tag-neutral mono" style={{ marginLeft: '6px', fontSize: '10.5px' }}>
+                              ANDA
+                            </span>
+                          )}
+                        </td>
+                        <td className="mono" style={{ fontSize: '13px' }}>
+                          {s.email}
+                        </td>
+                        <td>
+                          {canEditRole ? (
+                            <select
+                              className="select"
+                              aria-label={`Ubah peran ${s.full_name || s.email}`}
+                              value={s.role === 'coadmin' ? 'coadmin' : 'student'}
+                              disabled={roleBusyId === s.id}
+                              onChange={(e) => handleChangeUserRole(s, e.target.value)}
+                              style={{
+                                width: 'auto',
+                                minHeight: '32px',
+                                padding: '4px 10px',
+                                fontSize: '12.5px',
+                                fontWeight: 700,
+                              }}
+                            >
+                              <option value="student">Peserta (student)</option>
+                              <option value="coadmin">Co-Admin</option>
+                            </select>
+                          ) : (
+                            <span
+                              className={`tag ${
+                                s.role === 'admin'
+                                  ? 'tag-accent'
+                                  : s.role === 'coadmin'
+                                  ? 'tag-cobalt'
+                                  : 'tag-neutral'
+                              }`}
+                            >
+                              {s.role === 'coadmin' ? 'co-admin' : s.role}
+                            </span>
+                          )}
+                        </td>
+                        <td style={{ textTransform: 'capitalize' }}>{s.formation_type || 'umum'}</td>
+                        <td className="mono" style={{ textTransform: 'uppercase' }}>
+                          {s.target_exam || 'cpns'}
+                        </td>
+                        <td style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>
+                          {s.created_at
+                            ? new Date(s.created_at).toLocaleDateString('id-ID')
+                            : '-'}
+                        </td>
+                        <td>
+                          {canResetPass ? (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => openResetPasswordModal(s)}
+                            >
+                              <KeyRound size={13} /> Reset Sandi
+                            </button>
+                          ) : (
+                            <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>
 
             {/* Mobile Student Cards */}
             <div className="adm-mobile-cards">
-              {students.map((s) => (
-                <article key={s.id} className="adm-m-card">
-                  <div className="adm-m-card-top">
-                    <div style={{ minWidth: 0 }}>
-                      <strong style={{ fontSize: '16px', display: 'block' }}>
-                        {s.full_name || '-'}
-                      </strong>
+              {students.map((s) => {
+                const isSelf = s.id === currentUser?.id;
+                const canEditRole = isFullAdmin && s.role !== 'admin' && !isSelf;
+                const canResetPass =
+                  s.role !== 'admin' &&
+                  !isSelf &&
+                  (isFullAdmin || s.role === 'student');
+
+                return (
+                  <article key={s.id} className="adm-m-card">
+                    <div className="adm-m-card-top">
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ fontSize: '16px', display: 'block' }}>
+                          {s.full_name || '-'}
+                        </strong>
+                        <span
+                          className="mono"
+                          style={{
+                            fontSize: '12.5px',
+                            color: 'var(--ink-secondary)',
+                            wordBreak: 'break-all',
+                          }}
+                        >
+                          {s.email}
+                        </span>
+                      </div>
                       <span
-                        className="mono"
-                        style={{
-                          fontSize: '12.5px',
-                          color: 'var(--ink-secondary)',
-                          wordBreak: 'break-all',
-                        }}
+                        className={`tag ${
+                          s.role === 'admin'
+                            ? 'tag-accent'
+                            : s.role === 'coadmin'
+                            ? 'tag-cobalt'
+                            : 'tag-neutral'
+                        }`}
                       >
-                        {s.email}
+                        {s.role === 'coadmin' ? 'co-admin' : s.role}
                       </span>
                     </div>
-                    <span
-                      className={`tag ${
-                        s.role === 'admin'
-                          ? 'tag-accent'
-                          : s.role === 'coadmin'
-                          ? 'tag-cobalt'
-                          : 'tag-neutral'
-                      }`}
-                    >
-                      {s.role}
-                    </span>
-                  </div>
 
-                  <div className="adm-m-meta">
-                    <span className="tag tag-cobalt mono">
-                      {(s.target_exam || 'cpns').toUpperCase()}
-                    </span>
-                    <span style={{ textTransform: 'capitalize' }}>
-                      Formasi {s.formation_type || 'umum'}
-                    </span>
-                    {s.created_at && (
-                      <>
-                        <span>•</span>
-                        <span>Daftar {new Date(s.created_at).toLocaleDateString('id-ID')}</span>
-                      </>
+                    <div className="adm-m-meta">
+                      <span className="tag tag-cobalt mono">
+                        {(s.target_exam || 'cpns').toUpperCase()}
+                      </span>
+                      <span style={{ textTransform: 'capitalize' }}>
+                        Formasi {s.formation_type || 'umum'}
+                      </span>
+                      {s.created_at && (
+                        <>
+                          <span>•</span>
+                          <span>Daftar {new Date(s.created_at).toLocaleDateString('id-ID')}</span>
+                        </>
+                      )}
+                    </div>
+
+                    {(canEditRole || canResetPass) && (
+                      <div className="adm-m-actions" style={{ alignItems: 'center' }}>
+                        {canEditRole && (
+                          <select
+                            className="select"
+                            aria-label={`Ubah peran ${s.full_name || s.email}`}
+                            value={s.role === 'coadmin' ? 'coadmin' : 'student'}
+                            disabled={roleBusyId === s.id}
+                            onChange={(e) => handleChangeUserRole(s, e.target.value)}
+                            style={{ flex: 1, minHeight: '36px', fontSize: '13px', fontWeight: 700 }}
+                          >
+                            <option value="student">Peran: Peserta</option>
+                            <option value="coadmin">Peran: Co-Admin</option>
+                          </select>
+                        )}
+                        {canResetPass && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{ flex: canEditRole ? '0 0 auto' : 1 }}
+                            onClick={() => openResetPasswordModal(s)}
+                          >
+                            <KeyRound size={13} /> Reset Sandi
+                          </button>
+                        )}
+                      </div>
                     )}
-                  </div>
-                </article>
-              ))}
+                  </article>
+                );
+              })}
             </div>
           </div>
         )}
@@ -1754,10 +1930,193 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
         {tab === 'payments' && (
           <AdminLynkTab
             tryouts={tryouts}
+            userRole={userRole}
             onNavigateToTryouts={() => setTab('tryouts')}
           />
         )}
       </main>
+
+      {/* Modal Reset Kata Sandi Manual (Bebas Limit Brevo / Email SMTP) */}
+      <AnimatePresence>
+        {resetTarget && (
+          <motion.div
+            className="modal-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => !resetBusy && setResetTarget(null)}
+          >
+            <motion.div
+              className="modal-box"
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="reset-pass-modal-title"
+              initial={{ opacity: 0, scale: 0.95, y: 12 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              onClick={(e) => e.stopPropagation()}
+              style={{ maxWidth: '460px', display: 'flex', flexDirection: 'column', gap: '16px' }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                <div>
+                  <span className="tag tag-cobalt mono" style={{ marginBottom: '6px' }}>
+                    TANPA KUOTA EMAIL BREVO
+                  </span>
+                  <h3 id="reset-pass-modal-title" style={{ fontSize: '19px', fontWeight: 800 }}>
+                    Reset Kata Sandi Manual
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-subtle btn-sm"
+                  aria-label="Tutup"
+                  disabled={resetBusy}
+                  onClick={() => setResetTarget(null)}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+
+              <div
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-subtle)',
+                  fontSize: '13.5px',
+                }}
+              >
+                <strong style={{ display: 'block' }}>{resetTarget.full_name || 'Peserta'}</strong>
+                <span className="mono" style={{ color: 'var(--ink-secondary)', fontSize: '12.5px' }}>
+                  {resetTarget.email}
+                </span>
+              </div>
+
+              {resetDonePass ? (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div
+                    style={{
+                      padding: '14px',
+                      borderRadius: 'var(--radius-sm)',
+                      background: 'var(--emerald-soft)',
+                      border: '1px solid var(--emerald)',
+                    }}
+                  >
+                    <span style={{ fontSize: '12.5px', fontWeight: 700, color: 'var(--emerald)', display: 'block' }}>
+                      KATA SANDI BARU AKTIF SEKARANG:
+                    </span>
+                    <strong className="mono" style={{ fontSize: '20px', display: 'block', marginTop: '4px' }}>
+                      {resetDonePass}
+                    </strong>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-subtle btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={async () => {
+                        if (await copyClipboard(resetDonePass)) {
+                          notify.success('Kata sandi baru disalin.');
+                        }
+                      }}
+                    >
+                      <Copy size={14} /> Salin Sandi
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={async () => {
+                        const msg = `Halo ${resetTarget.full_name || 'Peserta'}, kata sandi akun Nexora kamu (${resetTarget.email}) telah direset oleh Admin.\n\nKata Sandi Baru: ${resetDonePass}\n\nSilakan langsung masuk di ${window.location.origin}`;
+                        if (await copyClipboard(msg)) {
+                          notify.success('Pesan siap kirim untuk WhatsApp berhasil disalin!');
+                        }
+                      }}
+                    >
+                      <Copy size={14} /> Salin Pesan WA
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setResetTarget(null)}
+                  >
+                    Selesai
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleConfirmResetPassword} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                  <div className="field">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <label className="field-label" htmlFor="manual-reset-pass">
+                        Kata Sandi Baru (Min. 6 Karakter)
+                      </label>
+                      <button
+                        type="button"
+                        className="btn btn-subtle btn-sm"
+                        style={{ minHeight: '26px', padding: '2px 8px', fontSize: '11.5px' }}
+                        onClick={() => setResetPass(generateRandomPass())}
+                      >
+                        <RefreshCw size={11} /> Acak Sandi
+                      </button>
+                    </div>
+
+                    <div style={{ position: 'relative' }}>
+                      <input
+                        id="manual-reset-pass"
+                        type={showResetPass ? 'text' : 'password'}
+                        className="input mono"
+                        value={resetPass}
+                        onChange={(e) => setResetPass(e.target.value)}
+                        minLength={6}
+                        style={{ paddingRight: '42px', fontWeight: 700 }}
+                        required
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowResetPass((v) => !v)}
+                        aria-label={showResetPass ? 'Sembunyikan sandi' : 'Tampilkan sandi'}
+                        style={{
+                          position: 'absolute',
+                          right: '8px',
+                          top: '50%',
+                          transform: 'translateY(-50%)',
+                          background: 'transparent',
+                          border: 'none',
+                          color: 'var(--ink-muted)',
+                          padding: '6px',
+                          display: 'grid',
+                          placeItems: 'center',
+                        }}
+                      >
+                        {showResetPass ? <EyeOff size={16} /> : <Eye size={16} />}
+                      </button>
+                    </div>
+                    <span className="field-hint">
+                      Kata sandi langsung aktif detik ini juga tanpa mengirim email Brevo/Supabase.
+                    </span>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
+                    <button
+                      type="button"
+                      className="btn btn-subtle"
+                      disabled={resetBusy}
+                      onClick={() => setResetTarget(null)}
+                    >
+                      Batal
+                    </button>
+                    <button type="submit" className="btn btn-accent" disabled={resetBusy}>
+                      <KeyRound size={15} /> {resetBusy ? 'Menyimpan...' : 'Simpan Sandi Baru'}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   Edit3,
   ExternalLink,
   Link2,
+  Lock,
   Plus,
   RefreshCw,
   Trash2,
@@ -79,8 +80,9 @@ function buildDraftFromTryout(tryout) {
   };
 }
 
-export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
+export default function AdminLynkTab({ tryouts = [], userRole = 'admin', onNavigateToTryouts }) {
   const { notify, confirm } = useFeedback();
+  const isFullAdmin = userRole === 'admin';
 
   const [products, setProducts] = useState([]);
   const [orders, setOrders] = useState([]);
@@ -224,12 +226,17 @@ export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
   };
 
   const handleQuickSaveUrl = async (prod) => {
+    if (!isFullAdmin) {
+      notify.error('Hanya Admin Utama yang dapat mengubah URL checkout produk.');
+      return;
+    }
     const nextUrl = (urlDrafts[prod.product_code] || '').trim();
     setSavingUrlId(prod.product_code);
     try {
       const saved = await adminSavePaymentProduct({
         ...prod,
         checkout_url: nextUrl,
+        onlyUpdatingUrl: true,
       });
       setProducts((prev) =>
         prev.map((item) =>
@@ -610,16 +617,30 @@ export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
               </div>
 
               <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label className="field-label">Link Checkout Produk Lynk.id</label>
+                <label className="field-label">
+                  Link Checkout Produk Lynk.id {!isFullAdmin && '(Khusus Admin Utama)'}
+                </label>
                 <input
                   type="url"
                   className="input"
-                  placeholder="https://lynk.id/usernamekamu/xxxx"
-                  value={editingProd.checkout_url || ''}
-                  onChange={(e) =>
-                    setEditingProd({ ...editingProd, checkout_url: e.target.value })
+                  placeholder={
+                    isFullAdmin
+                      ? 'https://lynk.id/usernamekamu/xxxx'
+                      : 'Hanya Admin Utama yang dapat mengisi URL checkout'
                   }
+                  value={editingProd.checkout_url || ''}
+                  disabled={!isFullAdmin}
+                  readOnly={!isFullAdmin}
+                  onChange={(e) => {
+                    if (!isFullAdmin) return;
+                    setEditingProd({ ...editingProd, checkout_url: e.target.value });
+                  }}
                 />
+                {!isFullAdmin && (
+                  <span className="field-hint">
+                    Peran Co-Admin dapat mengatur produk & harga, namun pengubahan URL checkout dikunci khusus Admin Utama.
+                  </span>
+                )}
               </div>
 
               <div className="field" style={{ gridColumn: '1 / -1' }}>
@@ -731,14 +752,16 @@ export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
                     >
                       <Edit3 size={14} />
                     </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      aria-label="Hapus produk"
-                      onClick={() => handleDeleteProd(prod)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    {(isFullAdmin || !prod.checkout_url) && (
+                      <button
+                        type="button"
+                        className="btn btn-danger btn-sm"
+                        aria-label="Hapus produk"
+                        onClick={() => handleDeleteProd(prod)}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -767,30 +790,47 @@ export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
 
                 <div className="field">
                   <label className="field-label" style={{ fontSize: '12px' }}>
-                    Link Checkout Lynk.id (sertakan <code className="mono">[{prod.product_code}]</code> di judul produk Lynk.id)
+                    {isFullAdmin ? (
+                      <>
+                        Link Checkout Lynk.id (sertakan <code className="mono">[{prod.product_code}]</code> di judul produk Lynk.id)
+                      </>
+                    ) : (
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                        <Lock size={12} /> Link Checkout Lynk.id (Dikunci khusus Admin Utama)
+                      </span>
+                    )}
                   </label>
                   <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                     <input
                       type="url"
                       className="input"
                       style={{ flex: 1, minWidth: '180px', minHeight: '38px', fontSize: '13px' }}
-                      placeholder="https://lynk.id/username/produk..."
+                      placeholder={
+                        isFullAdmin
+                          ? 'https://lynk.id/username/produk...'
+                          : 'Belum diatur oleh Admin Utama'
+                      }
                       value={urlDrafts[prod.product_code] ?? ''}
-                      onChange={(e) =>
+                      disabled={!isFullAdmin}
+                      readOnly={!isFullAdmin}
+                      onChange={(e) => {
+                        if (!isFullAdmin) return;
                         setUrlDrafts((prev) => ({
                           ...prev,
                           [prod.product_code]: e.target.value,
-                        }))
-                      }
+                        }));
+                      }}
                     />
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      disabled={savingUrlId === prod.product_code}
-                      onClick={() => handleQuickSaveUrl(prod)}
-                    >
-                      {savingUrlId === prod.product_code ? '...' : 'Simpan Link'}
-                    </button>
+                    {isFullAdmin && (
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        disabled={savingUrlId === prod.product_code}
+                        onClick={() => handleQuickSaveUrl(prod)}
+                      >
+                        {savingUrlId === prod.product_code ? '...' : 'Simpan Link'}
+                      </button>
+                    )}
                     {prod.checkout_url && (
                       <a
                         href={prod.checkout_url}

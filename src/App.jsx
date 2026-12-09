@@ -265,6 +265,7 @@ function AppShell() {
         screen === 'admin' &&
         (profile?.role === 'admin' || profile?.role === 'coadmin') && (
           <AdminStudio
+            currentUser={profile}
             passingGrades={passingGrades}
             onExitToStudent={async () => {
               setScreen('student');
