@@ -5,6 +5,23 @@
 
 create extension if not exists "pgcrypto";
 
+-- Bersihkan tabel versi lama (v1) jika proyek Supabase ini sebelumnya dipakai untuk v1
+-- (Akun login di auth.users tetap aman dan akan disinkronkan otomatis ke profiles v2 di bawah)
+drop table if exists public.attempt_answers cascade;
+drop table if exists public.attempts cascade;
+drop table if exists public.answer_keys cascade;
+drop table if exists public.question_keys cascade;
+drop table if exists public.questions cascade;
+drop table if exists public.code_redemptions cascade;
+drop table if exists public.voucher_redemptions cascade;
+drop table if exists public.access_codes cascade;
+drop table if exists public.vouchers cascade;
+drop table if exists public.user_access cascade;
+drop table if exists public.user_entitlements cascade;
+drop table if exists public.tryouts cascade;
+drop table if exists public.passing_grades cascade;
+drop table if exists public.profiles cascade;
+
 -- 1. PROFILES
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
@@ -40,6 +57,16 @@ drop trigger if exists on_auth_user_created on auth.users;
 create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
+
+-- Sinkronkan user lama yang sudah ada di auth.users ke tabel profiles v2
+insert into public.profiles (id, email, full_name)
+select
+  u.id,
+  coalesce(u.email, ''),
+  coalesce(u.raw_user_meta_data->>'full_name', split_part(coalesce(u.email, 'Peserta'), '@', 1))
+from auth.users u
+on conflict (id) do update
+  set email = excluded.email;
 
 -- Helper role check
 create or replace function public.is_staff()
