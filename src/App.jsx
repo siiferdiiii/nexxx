@@ -19,7 +19,10 @@ import {
   fetchMyAttempts,
   fetchLeaderboard,
   checkOpenAttempts,
+  fetchPaymentProducts,
+  claimPendingOrders,
 } from './lib/api.js';
+import { DEFAULT_PAYMENT_PRODUCTS } from './lib/demoSeed.js';
 import { DEFAULT_PASSING_GRADES } from './lib/scoring.js';
 
 function AppShell() {
@@ -42,6 +45,7 @@ function AppShell() {
   const [entitlements, setEntitlements] = useState([]);
   const [attempts, setAttempts] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
+  const [paymentProducts, setPaymentProducts] = useState(DEFAULT_PAYMENT_PRODUCTS);
   const [openAttempt, setOpenAttempt] = useState(null);
   const [workspaceReady, setWorkspaceReady] = useState(false);
 
@@ -84,10 +88,16 @@ function AppShell() {
     async (userId) => {
       if (!userId) return;
       try {
-        const [prof, pg, openAtt] = await Promise.all([
+        const claimedCount = await claimPendingOrders();
+        if (claimedCount > 0) {
+          notify.success('Pembayaran Lynk.id terdeteksi! Paket akses kamu sudah aktif otomatis.');
+        }
+
+        const [prof, pg, openAtt, prods] = await Promise.all([
           fetchMyProfile(userId),
           fetchPassingGrades(),
           checkOpenAttempts(userId),
+          fetchPaymentProducts(),
         ]);
         const [cat, ents, myAtts, lb] = await Promise.all([
           fetchCatalog(userId),
@@ -99,6 +109,7 @@ function AppShell() {
         setProfile(prof);
         setPassingGrades(pg);
         setOpenAttempt(openAtt);
+        setPaymentProducts(prods);
         setCatalog(cat);
         setEntitlements(ents);
         setAttempts(myAtts);
@@ -237,6 +248,7 @@ function AppShell() {
             entitlements={entitlements}
             attempts={attempts}
             leaderboard={leaderboard}
+            paymentProducts={paymentProducts}
             passingGrades={passingGrades}
             openAttempt={openAttempt}
             onStartTryout={(tryout) => {

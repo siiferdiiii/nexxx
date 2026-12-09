@@ -1,5 +1,92 @@
 import { DEFAULT_PASSING_GRADES } from './scoring.js';
 
+export const DEFAULT_PAYMENT_PRODUCTS = [
+  {
+    id: 'prod-cpns-30',
+    product_code: 'CPNS-30',
+    display_name: 'Akses Intensif SKD CPNS — 30 Hari',
+    subtitle: 'Simulasi penuh TWK, TIU, TKP sesuai KepmenPANRB terbaru',
+    scope: 'cpns',
+    duration_days: 30,
+    price_idr: 99000,
+    strike_price_idr: 125000,
+    lynk_title_keyword: 'CPNS-30',
+    checkout_url: '',
+    features: [
+      'Penilaian presisi CAT BKN (TWK/TIU +5, TKP skala 1–5)',
+      'Evaluasi Passing Grade Umum, Cumlaude, Disabilitas, Papua',
+      'Timer server anti-reset & penanda soal Ragu-ragu',
+      'Pembahasan lengkap & papan peringkat nasional',
+    ],
+    is_featured: true,
+    is_active: true,
+    sort_order: 1,
+  },
+  {
+    id: 'prod-cpns-90',
+    product_code: 'CPNS-90',
+    display_name: 'Akses Intensif SKD CPNS — 90 Hari (Hemat)',
+    subtitle: 'Persiapan penuh 3 bulan seluruh paket SKD CPNS & update soal baru',
+    scope: 'cpns',
+    duration_days: 90,
+    price_idr: 249000,
+    strike_price_idr: 297000,
+    lynk_title_keyword: 'CPNS-90',
+    checkout_url: '',
+    features: [
+      'Masa aktif penuh 90 hari semua paket SKD CPNS',
+      'Seluruh paket CPNS baru otomatis terbuka',
+      'Evaluasi Passing Grade & tren perkembangan skor',
+      'Pembahasan langkah demi langkah',
+    ],
+    is_featured: false,
+    is_active: true,
+    sort_order: 2,
+  },
+  {
+    id: 'prod-utbk-30',
+    product_code: 'UTBK-30',
+    display_name: 'Akses UTBK-SNBT — 30 Hari',
+    subtitle: 'Penalaran Umum, Kuantitatif, Matematika & Literasi skala 0–1000',
+    scope: 'utbk',
+    duration_days: 30,
+    price_idr: 89000,
+    strike_price_idr: 115000,
+    lynk_title_keyword: 'UTBK-30',
+    checkout_url: '',
+    features: [
+      'Skala skor terstandar 0–1000 per paket simulasi',
+      'Subtes PU, PK, Penalaran Matematika & Literasi',
+      'Pintasan keyboard penuh & Ragu-ragu',
+      'Bedah pembahasan terstruktur pasca ujian',
+    ],
+    is_featured: false,
+    is_active: true,
+    sort_order: 3,
+  },
+  {
+    id: 'prod-all-90',
+    product_code: 'ALL-90',
+    display_name: 'Bundel Semua Kategori — 90 Hari',
+    subtitle: 'Membuka seluruh tryout CPNS, Kedinasan, UTBK-SNBT & Mandiri',
+    scope: 'all',
+    duration_days: 90,
+    price_idr: 329000,
+    strike_price_idr: 420000,
+    lynk_title_keyword: 'ALL-90',
+    checkout_url: '',
+    features: [
+      'Akses penuh tanpa batas ke seluruh kategori ujian',
+      'Termasuk semua paket baru selama 90 hari',
+      'Grafik progres, pembahasan & peringkat peserta',
+      'Aktif instan otomatis setelah pembayaran',
+    ],
+    is_featured: false,
+    is_active: true,
+    sort_order: 4,
+  },
+];
+
 export function createInitialDemoState() {
   const now = Date.now();
   const iso = (offsetMs = 0) => new Date(now + offsetMs).toISOString();
@@ -629,6 +716,8 @@ export function createInitialDemoState() {
     vouchers,
     redemptions: [],
     entitlements: [],
+    paymentProducts: DEFAULT_PAYMENT_PRODUCTS,
+    paymentOrders: [],
     attempts,
   };
 }

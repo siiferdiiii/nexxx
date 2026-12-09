@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { AnimatePresence, motion } from 'motion/react';
@@ -17,12 +17,15 @@ import {
 } from 'lucide-react';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
+import LynkCheckoutModal from '../components/LynkCheckoutModal.jsx';
 import { useLenisScrollTo } from '../components/SmoothScroll.jsx';
 import {
   ADMIN_WA_DISPLAY,
   buildWaUrl,
   isSupabaseConfigured,
 } from '../lib/supabase.js';
+import { fetchPaymentProducts } from '../lib/api.js';
+import { DEFAULT_PAYMENT_PRODUCTS } from '../lib/demoSeed.js';
 import './LandingPage.css';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -178,8 +181,8 @@ const FAQS = [
     a: 'Ya. Tersedia paket diagnostik SKD CPNS dan UTBK-SNBT gratis yang langsung terbuka begitu kamu membuat akun atau mencoba Mode Sandbox.',
   },
   {
-    q: 'Bagaimana cara membeli dan mengaktifkan kode voucher?',
-    a: 'Pilih paket di halaman ini lalu klik Pesan Voucher via WhatsApp. Setelah konfirmasi pembayaran, admin mengirimkan kode unik berformat NXR-XXXX-XXXX untuk dimasukkan di menu Tukar Kode.',
+    q: 'Bagaimana cara membeli paket akses dan mengaktifkannya?',
+    a: 'Pilih paket lalu klik Beli Otomatis (QRIS / VA / E-Wallet) untuk pembayaran instan via Lynk.id. Pastikan mengisi email akunmu saat checkout agar paket langsung aktif otomatis dalam hitungan detik. Menu Tukar Voucher juga tersedia khusus untuk kode promo atau pembelian kelas kolektif.',
   },
 ];
 
@@ -200,9 +203,18 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
   // Scroll-storytelling active chapter (0, 1, 2)
   const [activeStory, setActiveStory] = useState(0);
 
-  // Catalog filter & duration choice
+  // Catalog filter & live payment products
   const [catFilter, setCatFilter] = useState('semua');
-  const [pickedDays, setPickedDays] = useState({});
+  const [products, setProducts] = useState(DEFAULT_PAYMENT_PRODUCTS);
+  const [checkoutProd, setCheckoutProd] = useState(null);
+
+  useEffect(() => {
+    fetchPaymentProducts()
+      .then((list) => {
+        if (Array.isArray(list) && list.length > 0) setProducts(list);
+      })
+      .catch(() => {});
+  }, []);
 
   // FAQ accordion
   const [openFaq, setOpenFaq] = useState(0);
@@ -212,9 +224,9 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
   const isFlagged = Boolean(sampleFlags[activeSample.id]);
 
   const filteredPackages = useMemo(() => {
-    if (catFilter === 'semua') return PACKAGES;
-    return PACKAGES.filter((p) => p.category === catFilter);
-  }, [catFilter]);
+    if (catFilter === 'semua') return products;
+    return products.filter((p) => p.scope === catFilter);
+  }, [catFilter, products]);
 
   useLayoutEffect(() => {
     const prefersReduced =
@@ -909,7 +921,7 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
             <div className="ed-catalog-head">
               <div>
                 <span className="ed-section-kicker">Katalog Akses</span>
-                <h2 className="ed-section-title">Satu kode voucher membuka seluruh paket di kategorinya.</h2>
+                <h2 className="ed-section-title">Pembayaran QRIS otomatis, akses langsung aktif.</h2>
               </div>
 
               <div className="ed-filter-bar" role="group" aria-label="Filter kategori paket">
@@ -932,58 +944,43 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
             </div>
 
             <div className="ed-packages-grid">
-              {filteredPackages.map((pkg) => {
-                const chosenDays = pickedDays[pkg.id] || pkg.durations[0].days;
-                const activeOpt =
-                  pkg.durations.find((d) => d.days === chosenDays) || pkg.durations[0];
+              {filteredPackages.map((prod) => {
+                const hasLynkUrl = Boolean((prod.checkout_url || '').trim());
                 const waOrderUrl = buildWaUrl(
-                  `Halo Admin Nexora, saya ingin memesan voucher "${pkg.name}" durasi ${activeOpt.days} hari (${rupiah(activeOpt.price)}).`
+                  `Halo Admin Nexora, saya ingin membeli paket "${prod.display_name}" (${prod.duration_days} hari, ${rupiah(prod.price_idr)}).`
                 );
+                const featList = Array.isArray(prod.features) ? prod.features : [];
 
                 return (
                   <article
-                    key={pkg.id}
-                    className={`ed-pkg-card js-pkg-card ${pkg.featured ? 'is-featured' : ''}`}
+                    key={prod.product_code}
+                    className={`ed-pkg-card js-pkg-card ${prod.is_featured ? 'is-featured' : ''}`}
                   >
                     <div className="ed-pkg-banner">
                       <div>
                         <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 700 }}>
-                          KODE PAKET · {pkg.code}
+                          KODE PAKET · {prod.product_code} · {prod.duration_days} HARI
                         </span>
-                        <h3 style={{ fontSize: '20px', fontWeight: 800, marginTop: '4px' }}>{pkg.name}</h3>
-                        <p style={{ fontSize: '13px', color: 'var(--ink-secondary)', marginTop: '4px' }}>
-                          {pkg.subtitle}
-                        </p>
+                        <h3 style={{ fontSize: '19.5px', fontWeight: 800, marginTop: '4px' }}>
+                          {prod.display_name}
+                        </h3>
+                        {prod.subtitle && (
+                          <p style={{ fontSize: '13px', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                            {prod.subtitle}
+                          </p>
+                        )}
                       </div>
-                      {pkg.featured && <span className="tag tag-accent">Utama</span>}
+                      {prod.is_featured && <span className="tag tag-accent">Utama</span>}
                     </div>
 
                     <div className="ed-pkg-body">
-                      <div className="ed-duration-switch" role="radiogroup" aria-label={`Durasi ${pkg.name}`}>
-                        {pkg.durations.map((d) => {
-                          const isOn = d.days === activeOpt.days;
-                          return (
-                            <button
-                              key={d.days}
-                              type="button"
-                              role="radio"
-                              aria-checked={isOn}
-                              className={`ed-dur-btn ${isOn ? 'is-on' : ''}`}
-                              onClick={() => setPickedDays((prev) => ({ ...prev, [pkg.id]: d.days }))}
-                            >
-                              {d.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-
                       <div className="ed-pkg-price">
-                        <strong>{rupiah(activeOpt.price)}</strong>
-                        {activeOpt.strike && <s>{rupiah(activeOpt.strike)}</s>}
+                        <strong>{rupiah(prod.price_idr)}</strong>
+                        {prod.strike_price_idr && <s>{rupiah(prod.strike_price_idr)}</s>}
                       </div>
 
                       <ul className="ed-pkg-features">
-                        {pkg.features.map((feat) => (
+                        {featList.map((feat) => (
                           <li key={feat}>
                             <Check size={16} style={{ color: 'var(--emerald)', flexShrink: 0, marginTop: '3px' }} />
                             <span>{feat}</span>
@@ -991,15 +988,26 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                         ))}
                       </ul>
 
-                      <a
-                        href={waOrderUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className={`btn ${pkg.featured ? 'btn-accent' : 'btn-primary'}`}
-                        style={{ width: '100%', marginTop: '8px' }}
-                      >
-                        Pesan Voucher via WhatsApp <ArrowUpRight size={15} />
-                      </a>
+                      {hasLynkUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setCheckoutProd(prod)}
+                          className={`btn ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
+                          style={{ width: '100%', marginTop: '8px' }}
+                        >
+                          Beli Otomatis (QRIS / VA) <ArrowUpRight size={15} />
+                        </button>
+                      ) : (
+                        <a
+                          href={waOrderUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className={`btn ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
+                          style={{ width: '100%', marginTop: '8px' }}
+                        >
+                          Pesan Paket via WhatsApp <ArrowUpRight size={15} />
+                        </a>
+                      )}
                     </div>
                   </article>
                 );
@@ -1223,6 +1231,10 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
           </div>
         </div>
       </footer>
+      <LynkCheckoutModal
+        product={checkoutProd}
+        onClose={() => setCheckoutProd(null)}
+      />
     </div>
   );
 }

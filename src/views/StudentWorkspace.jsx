@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
+import LynkCheckoutModal from '../components/LynkCheckoutModal.jsx';
 import { useFeedback } from '../components/FeedbackContext.jsx';
 import {
   CATEGORIES,
@@ -40,6 +41,7 @@ import {
   isDemoModeActive,
   quickDemoLogin,
   resetDemoDatabase,
+  claimPendingOrders,
 } from '../lib/api.js';
 import { exportLeaderboardToExcel } from '../lib/excel.js';
 import { ADMIN_WA_DISPLAY, buildWaUrl } from '../lib/supabase.js';
@@ -58,7 +60,7 @@ const NAV_GROUPS = [
   {
     label: 'Akun & Akses',
     items: [
-      { id: 'voucher', label: 'Tukar Voucher', icon: Ticket },
+      { id: 'voucher', label: 'Beli Paket & Voucher', icon: Ticket },
       { id: 'profile', label: 'Profil & Formasi', icon: UserCog },
     ],
   },
@@ -90,6 +92,7 @@ export default function StudentWorkspace({
   entitlements,
   attempts,
   leaderboard,
+  paymentProducts = [],
   passingGrades,
   openAttempt,
   onStartTryout,
@@ -113,9 +116,11 @@ export default function StudentWorkspace({
   // Leaderboard filter
   const [rankTryoutId, setRankTryoutId] = useState('semua');
 
-  // Voucher state
+  // Voucher & Checkout state
   const [voucherCode, setVoucherCode] = useState('');
   const [redeeming, setRedeeming] = useState(false);
+  const [checkoutProd, setCheckoutProd] = useState(null);
+  const [checkingPayment, setCheckingPayment] = useState(false);
 
   // Profile state
   const [editName, setEditName] = useState(profile?.full_name || '');
@@ -486,7 +491,7 @@ export default function StudentWorkspace({
                 {tab === 'catalog' && 'Katalog Paket Simulasi'}
                 {tab === 'history' && 'Evaluasi & Pembahasan'}
                 {tab === 'leaderboard' && 'Papan Peringkat Peserta'}
-                {tab === 'voucher' && 'Aktivasi Kode Voucher'}
+                {tab === 'voucher' && 'Beli Paket & Tukar Voucher'}
                 {tab === 'profile' && 'Profil & Acuan Formasi'}
               </h1>
             </div>
@@ -1268,7 +1273,7 @@ export default function StudentWorkspace({
             )}
 
             {/* ==============================================================
-                TAB 5: VOUCHER REDEEM
+                TAB 5: BELI PAKET OTOMATIS (LYNK.ID) & VOUCHER REDEEM
                ============================================================== */}
             {tab === 'voucher' && (
               <motion.div
@@ -1277,85 +1282,191 @@ export default function StudentWorkspace({
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -8 }}
                 transition={{ duration: 0.18 }}
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
-                  gap: '22px',
-                  alignItems: 'start',
-                }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}
               >
-                <form className="ws-panel ws-panel-strong" onSubmit={handleRedeem}>
-                  <span className="tag tag-accent mono" style={{ marginBottom: '10px' }}>
-                    AKTIVASI INSTAN
-                  </span>
-                  <h2 style={{ fontSize: '22px', fontWeight: 800 }}>Tukarkan Kode Voucher</h2>
-                  <p style={{ marginTop: '6px', color: 'var(--ink-secondary)', fontSize: '14px' }}>
-                    Masukkan kode berformat <code className="mono">NXR-XXXX-XXXX</code> yang kamu
-                    terima dari admin. Masa aktif dihitung sejak ditukarkan.
-                  </p>
+                {/* Automatic Checkout Section */}
+                <section className="ws-panel ws-panel-strong" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
+                    <div>
+                      <span className="tag tag-emerald mono" style={{ marginBottom: '6px' }}>
+                        PEMBAYARAN OTOMATIS 24 JAM
+                      </span>
+                      <h2 style={{ fontSize: '21px', fontWeight: 800 }}>
+                        Beli Akses Instan (QRIS / E-Wallet / Virtual Account)
+                      </h2>
+                      <p style={{ marginTop: '4px', color: 'var(--ink-secondary)', fontSize: '13.8px', maxWidth: '64ch' }}>
+                        Gunakan email akunmu (<strong className="mono">{session?.user?.email}</strong>) saat mengisi checkout di Lynk.id. Paket langsung terbuka otomatis dalam hitungan detik setelah pembayaran selesai!
+                      </p>
+                    </div>
 
-                  <div className="field" style={{ marginTop: '18px' }}>
-                    <label className="field-label" htmlFor="voucher-input">
-                      Kode Voucher Akses
-                    </label>
-                    <input
-                      id="voucher-input"
-                      type="text"
-                      className="input mono"
-                      placeholder="NXR-XXXX-XXXX"
-                      value={voucherCode}
-                      onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
-                      autoComplete="off"
-                      spellCheck={false}
-                      style={{ fontSize: '17px', letterSpacing: '0.08em', fontWeight: 700 }}
-                      required
-                    />
-                  </div>
-
-                  {demoMode && (
-                    <div
-                      style={{
-                        marginTop: '12px',
-                        padding: '10px 12px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-subtle)',
-                        fontSize: '12.5px',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: '8px',
-                        flexWrap: 'wrap',
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={checkingPayment}
+                      onClick={async () => {
+                        setCheckingPayment(true);
+                        try {
+                          const claimed = await claimPendingOrders();
+                          await onRefreshAll();
+                          if (claimed > 0) {
+                            notify.success('Pembayaran ditemukan! Paket akses kamu sudah aktif.');
+                          } else {
+                            notify.info('Status akses sudah diperbarui ke data terbaru.');
+                          }
+                        } finally {
+                          setCheckingPayment(false);
+                        }
                       }}
                     >
-                      <span>Voucher uji Sandbox:</span>
-                      <div style={{ display: 'flex', gap: '6px' }}>
-                        {['NXR-CPNS-2026', 'NXR-ALL-VIP'].map((sample) => (
-                          <button
-                            key={sample}
-                            type="button"
-                            className="tag tag-cobalt mono"
-                            onClick={() => setVoucherCode(sample)}
-                          >
-                            {sample}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                      <RotateCcw size={14} />{' '}
+                      {checkingPayment ? 'Memeriksa...' : 'Cek Status Pembayaran'}
+                    </button>
+                  </div>
 
-                  <button
-                    type="submit"
-                    className="btn btn-accent btn-lg"
-                    disabled={redeeming}
-                    style={{ width: '100%', marginTop: '18px' }}
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
+                      gap: '14px',
+                    }}
                   >
-                    {redeeming ? 'Memverifikasi Kode...' : 'Aktifkan Voucher Sekarang'}
-                  </button>
-                </form>
+                    {paymentProducts.map((prod) => {
+                      const hasUrl = Boolean((prod.checkout_url || '').trim());
+                      const rupiahVal = 'Rp ' + Number(prod.price_idr || 0).toLocaleString('id-ID');
+                      return (
+                        <article
+                          key={prod.product_code}
+                          style={{
+                            padding: '16px',
+                            borderRadius: 'var(--radius-md)',
+                            border: prod.is_featured
+                              ? '1.5px solid var(--line-strong)'
+                              : '1px solid var(--line)',
+                            background: 'var(--bg-paper)',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '10px',
+                          }}
+                        >
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
+                            <span className="tag tag-cobalt mono">{prod.duration_days} Hari</span>
+                            {prod.is_featured && <span className="tag tag-accent">Utama</span>}
+                          </div>
+                          <div>
+                            <strong style={{ fontSize: '15.5px', display: 'block', lineHeight: 1.3 }}>
+                              {prod.display_name}
+                            </strong>
+                            <strong className="mono" style={{ fontSize: '20px', display: 'block', marginTop: '6px' }}>
+                              {rupiahVal}
+                            </strong>
+                          </div>
+                          {hasUrl ? (
+                            <button
+                              type="button"
+                              className={`btn btn-sm ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
+                              style={{ marginTop: 'auto', width: '100%' }}
+                              onClick={() => setCheckoutProd(prod)}
+                            >
+                              Beli Otomatis <ArrowUpRight size={14} />
+                            </button>
+                          ) : (
+                            <a
+                              href={buildWaUrl(
+                                `Halo Admin Nexora, saya mau beli paket "${prod.display_name}" (${rupiahVal}). Email akun saya: ${session?.user?.email}`
+                              )}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="btn btn-outline btn-sm"
+                              style={{ marginTop: 'auto', width: '100%' }}
+                            >
+                              Pesan via WhatsApp <ArrowUpRight size={14} />
+                            </a>
+                          )}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </section>
 
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+                {/* Manual Voucher & Active Entitlements Grid */}
+                <div
+                  style={{
+                    display: 'grid',
+                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
+                    gap: '18px',
+                    alignItems: 'start',
+                  }}
+                >
+                  <form className="ws-panel" onSubmit={handleRedeem}>
+                    <span className="tag tag-neutral mono" style={{ marginBottom: '8px' }}>
+                      KHUSUS VOUCHER / KODE KELAS
+                    </span>
+                    <h3 style={{ fontSize: '18px', fontWeight: 800 }}>Tukarkan Kode Voucher Manual</h3>
+                    <p style={{ marginTop: '4px', color: 'var(--ink-secondary)', fontSize: '13.5px' }}>
+                      Khusus untuk kode promo, giveaway, atau pembelian kolektif kelas/bimbel dari admin.
+                    </p>
+
+                    <div className="field" style={{ marginTop: '14px' }}>
+                      <label className="field-label" htmlFor="voucher-input">
+                        Kode Voucher
+                      </label>
+                      <input
+                        id="voucher-input"
+                        type="text"
+                        className="input mono"
+                        placeholder="NXR-XXXX-XXXX"
+                        value={voucherCode}
+                        onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
+                        autoComplete="off"
+                        spellCheck={false}
+                        style={{ fontSize: '16px', letterSpacing: '0.08em', fontWeight: 700 }}
+                        required
+                      />
+                    </div>
+
+                    {demoMode && (
+                      <div
+                        style={{
+                          marginTop: '10px',
+                          padding: '8px 10px',
+                          borderRadius: 'var(--radius-sm)',
+                          background: 'var(--bg-subtle)',
+                          fontSize: '12px',
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: '8px',
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span>Voucher Sandbox:</span>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          {['NXR-CPNS-2026', 'NXR-ALL-VIP'].map((sample) => (
+                            <button
+                              key={sample}
+                              type="button"
+                              className="tag tag-cobalt mono"
+                              onClick={() => setVoucherCode(sample)}
+                            >
+                              {sample}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="submit"
+                      className="btn btn-primary"
+                      disabled={redeeming}
+                      style={{ width: '100%', marginTop: '14px' }}
+                    >
+                      {redeeming ? 'Memverifikasi Kode...' : 'Tukarkan Kode Voucher'}
+                    </button>
+                  </form>
+
                   <section className="ws-panel">
-                    <h3 style={{ fontSize: '17px', fontWeight: 800, marginBottom: '12px' }}>
+                    <h3 style={{ fontSize: '18px', fontWeight: 800, marginBottom: '12px' }}>
                       Akses Aktif di Akun Kamu
                     </h3>
                     {entitlements.length === 0 ? (
@@ -1393,25 +1504,21 @@ export default function StudentWorkspace({
                         ))}
                       </ul>
                     )}
-                  </section>
 
-                  <section className="ws-panel">
-                    <h3 style={{ fontSize: '17px', fontWeight: 800 }}>Belum Punya Kode Voucher?</h3>
-                    <p style={{ marginTop: '6px', fontSize: '13.8px', color: 'var(--ink-secondary)' }}>
-                      Pesan paket akses melalui WhatsApp admin resmi ({ADMIN_WA_DISPLAY}). Pesan
-                      otomatis menyertakan email akun kamu agar aktivasi lebih cepat.
+                    <p style={{ marginTop: '16px', fontSize: '13px', color: 'var(--ink-muted)' }}>
+                      Butuh bantuan pembayaran? Hubungi WhatsApp admin di{' '}
+                      <a
+                        href={buildWaUrl(
+                          `Halo Admin Nexora, saya butuh bantuan akun (${session?.user?.email}).`
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        style={{ color: 'var(--cobalt)', fontWeight: 700 }}
+                      >
+                        {ADMIN_WA_DISPLAY}
+                      </a>
+                      .
                     </p>
-                    <a
-                      href={buildWaUrl(
-                        `Halo Admin Nexora, saya ingin membeli kode voucher akses tryout. Email akun saya: ${session?.user?.email}`
-                      )}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="btn btn-outline"
-                      style={{ marginTop: '14px' }}
-                    >
-                      Pesan Kode via WhatsApp <ArrowUpRight size={15} />
-                    </a>
                   </section>
                 </div>
               </motion.div>
@@ -1554,6 +1661,12 @@ export default function StudentWorkspace({
           })}
         </nav>
       </div>
+
+      <LynkCheckoutModal
+        product={checkoutProd}
+        userEmail={session?.user?.email || ''}
+        onClose={() => setCheckoutProd(null)}
+      />
     </div>
   );
 }

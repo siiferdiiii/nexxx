@@ -12,10 +12,12 @@ import {
   Ticket,
   Users,
   BookOpen,
+  CreditCard,
   Trophy,
   Check,
   X,
 } from 'lucide-react';
+import AdminLynkTab from './AdminLynkTab.jsx';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
 import { useFeedback } from '../components/FeedbackContext.jsx';
@@ -49,6 +51,7 @@ import './AdminStudio.css';
 
 const ADMIN_TABS = [
   { id: 'tryouts', label: 'Bank Tryout & Soal', icon: BookOpen },
+  { id: 'payments', label: 'Lynk.id & Transaksi', icon: CreditCard },
   { id: 'vouchers', label: 'Kode Voucher', icon: Ticket },
   { id: 'results', label: 'Hasil & Ekspor', icon: Trophy },
   { id: 'students', label: 'Peserta', icon: Users },
@@ -1711,6 +1714,11 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
             </div>
           </div>
         )}
+
+        {/* ====================================================================
+            TAB 5: LYNK.ID AUTOMATIC PAYMENTS & TRANSACTION LOG
+           ==================================================================== */}
+        {tab === 'payments' && <AdminLynkTab />}
       </main>
     </div>
   );

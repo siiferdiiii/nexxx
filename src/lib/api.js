@@ -1,5 +1,5 @@
 import { supabase, isSupabaseConfigured } from './supabase.js';
-import { createInitialDemoState } from './demoSeed.js';
+import { createInitialDemoState, DEFAULT_PAYMENT_PRODUCTS } from './demoSeed.js';
 import { DEFAULT_PASSING_GRADES, gradeQuestionsLocally } from './scoring.js';
 
 const DEMO_STORAGE_KEY = 'nxr_v2_demo_store';
@@ -1199,4 +1199,161 @@ export async function adminFetchStudents(query = '') {
   const { data, error } = await builder;
   if (error) throw new Error(error.message);
   return data || [];
+}
+
+// ============================================================================
+// LYNK.ID PAYMENT PRODUCTS & ORDERS API
+// ============================================================================
+export async function fetchPaymentProducts({ includeInactive = false } = {}) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const list = store.paymentProducts || DEFAULT_PAYMENT_PRODUCTS;
+    return includeInactive ? list : list.filter((p) => p.is_active !== false);
+  }
+
+  let query = supabase
+    .from('payment_products')
+    .select('*')
+    .order('sort_order', { ascending: true })
+    .order('product_code', { ascending: true });
+
+  if (!includeInactive) {
+    query = query.eq('is_active', true);
+  }
+
+  const { data, error } = await query;
+  // Fallback ramah jika patch 003 belum dijalankan di Supabase
+  if (error) {
+    if (/payment_products|does not exist|schema cache/i.test(error.message)) {
+      return DEFAULT_PAYMENT_PRODUCTS;
+    }
+    throw new Error(error.message);
+  }
+  return data && data.length > 0 ? data : DEFAULT_PAYMENT_PRODUCTS;
+}
+
+export async function claimPendingOrders() {
+  if (isDemoModeActive()) return 0;
+  try {
+    const { data, error } = await supabase.rpc('claim_my_pending_orders');
+    if (error) return 0;
+    return Number(data || 0);
+  } catch {
+    return 0;
+  }
+}
+
+export async function adminSavePaymentProduct(payload) {
+  const clean = {
+    product_code: String(payload.product_code || '')
+      .trim()
+      .toUpperCase(),
+    display_name: String(payload.display_name || '').trim(),
+    subtitle: String(payload.subtitle || '').trim(),
+    scope: payload.scope || 'cpns',
+    duration_days: Math.max(Number(payload.duration_days) || 30, 1),
+    price_idr: Math.max(Number(payload.price_idr) || 0, 0),
+    strike_price_idr: payload.strike_price_idr ? Number(payload.strike_price_idr) : null,
+    lynk_title_keyword:
+      String(payload.lynk_title_keyword || '').trim() ||
+      String(payload.product_code || '').trim().toUpperCase(),
+    checkout_url: String(payload.checkout_url || '').trim(),
+    features: Array.isArray(payload.features)
+      ? payload.features.map((f) => String(f).trim()).filter(Boolean)
+      : [],
+    is_featured: Boolean(payload.is_featured),
+    is_active: payload.is_active !== false,
+    sort_order: Number(payload.sort_order) || 1,
+  };
+
+  if (!clean.product_code || !clean.display_name) {
+    throw new Error('Kode produk dan nama tampilan wajib diisi.');
+  }
+
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    if (!store.paymentProducts) store.paymentProducts = [...DEFAULT_PAYMENT_PRODUCTS];
+    const idx = store.paymentProducts.findIndex(
+      (p) => p.id === payload.id || p.product_code === clean.product_code
+    );
+    if (idx >= 0) {
+      store.paymentProducts[idx] = { ...store.paymentProducts[idx], ...clean };
+      writeDemoStore(store);
+      return store.paymentProducts[idx];
+    }
+    const created = { id: uid('prod'), ...clean };
+    store.paymentProducts.push(created);
+    writeDemoStore(store);
+    return created;
+  }
+
+  const { data, error } = await supabase
+    .from('payment_products')
+    .upsert(
+      {
+        ...(payload.id && !String(payload.id).startsWith('prod-') ? { id: payload.id } : {}),
+        ...clean,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'product_code' }
+    )
+    .select('*')
+    .single();
+
+  if (error) {
+    if (/payment_products|does not exist|schema cache/i.test(error.message)) {
+      throw new Error(
+        'Tabel payment_products belum aktif. Jalankan file 003_lynk_payments.sql di Supabase SQL Editor terlebih dahulu.'
+      );
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function adminDeletePaymentProduct(productId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    store.paymentProducts = (store.paymentProducts || []).filter((p) => p.id !== productId);
+    writeDemoStore(store);
+    return true;
+  }
+  const { error } = await supabase.from('payment_products').delete().eq('id', productId);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export async function adminFetchPaymentOrders() {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return store.paymentOrders || [];
+  }
+  const { data, error } = await supabase
+    .from('payment_orders')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(100);
+  if (error) {
+    if (/payment_orders|does not exist|schema cache/i.test(error.message)) {
+      return [];
+    }
+    throw new Error(error.message);
+  }
+  return data || [];
+}
+
+export async function adminReassignOrderEmail(orderId, newEmail) {
+  const cleanEmail = String(newEmail || '').trim().toLowerCase();
+  if (!cleanEmail) throw new Error('Masukkan alamat email yang valid.');
+
+  if (isDemoModeActive()) {
+    return { ok: true, status: 'activated' };
+  }
+
+  const { data, error } = await supabase.rpc('admin_reassign_order_email', {
+    p_order_id: orderId,
+    p_new_email: cleanEmail,
+  });
+  if (error) throw new Error(error.message);
+  return data;
 }

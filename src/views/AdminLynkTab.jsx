@@ -1,0 +1,733 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  Check,
+  Copy,
+  Edit3,
+  ExternalLink,
+  Link2,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useFeedback } from '../components/FeedbackContext.jsx';
+import {
+  fetchPaymentProducts,
+  adminSavePaymentProduct,
+  adminDeletePaymentProduct,
+  adminFetchPaymentOrders,
+  adminReassignOrderEmail,
+} from '../lib/api.js';
+import { CATEGORIES, scopeLabel } from '../lib/scoring.js';
+
+const EMPTY_PRODUCT = {
+  id: null,
+  product_code: '',
+  display_name: '',
+  subtitle: '',
+  scope: 'cpns',
+  duration_days: 30,
+  price_idr: 99000,
+  strike_price_idr: '',
+  lynk_title_keyword: '',
+  checkout_url: '',
+  featuresText:
+    'Penilaian presisi CAT BKN\nTimer server anti-reset & Ragu-ragu\nPembahasan lengkap & peringkat nasional',
+  is_featured: false,
+  is_active: true,
+  sort_order: 5,
+};
+
+const rupiah = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
+
+async function copyClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export default function AdminLynkTab() {
+  const { notify, confirm } = useFeedback();
+
+  const [products, setProducts] = useState([]);
+  const [orders, setOrders] = useState([]);
+  const [loading, setLoading] = useState(true);
+
+  const [editingProd, setEditingProd] = useState(null);
+  const [savingProd, setSavingProd] = useState(false);
+
+  // Quick URL inline edits so Admin can paste Lynk.id links in 1 click
+  const [urlDrafts, setUrlDrafts] = useState({});
+  const [savingUrlId, setSavingUrlId] = useState(null);
+
+  // Inline email fix for pending_signup orders
+  const [fixOrderId, setFixOrderId] = useState(null);
+  const [fixEmail, setFixEmail] = useState('');
+  const [fixingBusy, setFixingBusy] = useState(false);
+
+  const webhookUrl =
+    typeof window !== 'undefined'
+      ? `${window.location.origin}/api/lynk-webhook`
+      : 'https://nexxx-ora.vercel.app/api/lynk-webhook';
+
+  const loadAll = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [prods, ords] = await Promise.all([
+        fetchPaymentProducts({ includeInactive: true }),
+        adminFetchPaymentOrders(),
+      ]);
+      setProducts(prods);
+      setOrders(ords);
+      const drafts = {};
+      prods.forEach((p) => {
+        drafts[p.product_code] = p.checkout_url || '';
+      });
+      setUrlDrafts(drafts);
+    } catch (err) {
+      notify.error(err.message || 'Gagal memuat data pembayaran Lynk.id.');
+    } finally {
+      setLoading(false);
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    loadAll();
+  }, [loadAll]);
+
+  const handleQuickSaveUrl = async (prod) => {
+    const nextUrl = (urlDrafts[prod.product_code] || '').trim();
+    setSavingUrlId(prod.product_code);
+    try {
+      await adminSavePaymentProduct({
+        ...prod,
+        checkout_url: nextUrl,
+      });
+      notify.success(`Link checkout untuk ${prod.product_code} berhasil disimpan!`);
+      await loadAll();
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setSavingUrlId(null);
+    }
+  };
+
+  const handleSaveFullProduct = async (e) => {
+    e.preventDefault();
+    setSavingProd(true);
+    try {
+      const features = String(editingProd.featuresText || '')
+        .split('\n')
+        .map((s) => s.trim())
+        .filter(Boolean);
+
+      await adminSavePaymentProduct({
+        ...editingProd,
+        features,
+      });
+      notify.success('Produk pembayaran berhasil disimpan.');
+      setEditingProd(null);
+      await loadAll();
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setSavingProd(false);
+    }
+  };
+
+  const handleDeleteProd = async (prod) => {
+    const ok = await confirm({
+      title: `Hapus Produk "${prod.display_name}"?`,
+      description: 'Produk ini akan dihapus dari katalog pembelian di halaman depan & dashboard.',
+      confirmLabel: 'Hapus Produk',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await adminDeletePaymentProduct(prod.id);
+      notify.success('Produk dihapus.');
+      await loadAll();
+    } catch (err) {
+      notify.error(err.message);
+    }
+  };
+
+  const handleFixEmail = async (order) => {
+    if (!fixEmail.trim()) return;
+    setFixingBusy(true);
+    try {
+      const res = await adminReassignOrderEmail(order.id, fixEmail);
+      if (res.status === 'activated') {
+        notify.success(`Paket langsung aktif untuk akun ${fixEmail.trim()}!`);
+      } else {
+        notify.info(
+          `Email pesanan diperbarui ke ${fixEmail.trim()}. Paket akan otomatis aktif begitu email tersebut mendaftar.`
+        );
+      }
+      setFixOrderId(null);
+      setFixEmail('');
+      await loadAll();
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setFixingBusy(false);
+    }
+  };
+
+  return (
+    <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
+      {/* Panduan & Salin URL Webhook */}
+      <section className="ws-panel ws-panel-strong" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+        <div className="adm-toolbar-row">
+          <div>
+            <span className="tag tag-accent mono" style={{ marginBottom: '6px' }}>
+              WEBHOOK OTOMATIS 24 JAM
+            </span>
+            <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Integrasi Pembayaran Lynk.id</h2>
+            <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '68ch' }}>
+              1. Tempel URL Webhook di bawah ke <strong>Lynk.id → Settings → Integrations → Webhooks</strong>, lalu pasang{' '}
+              <code className="mono">LYNK_MERCHANT_KEY</code> & <code className="mono">SUPABASE_SERVICE_ROLE_KEY</code> di Vercel.
+              <br />
+              2. Saat membuat produk di Lynk.id, cantumkan <strong>Kode Produk</strong> pada judul produknya (contoh:{' '}
+              <code className="mono">[CPNS-30] Paket Tryout SKD CPNS</code>), lalu tempel link produknya di bawah.
+            </p>
+          </div>
+        </div>
+
+        <div
+          style={{
+            display: 'flex',
+            gap: '8px',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            padding: '10px 12px',
+            borderRadius: 'var(--radius-sm)',
+            background: 'var(--bg-subtle)',
+            border: '1px solid var(--line)',
+          }}
+        >
+          <Link2 size={16} style={{ color: 'var(--cobalt)', flexShrink: 0 }} />
+          <code
+            className="mono"
+            style={{ fontSize: '13px', fontWeight: 700, flex: 1, minWidth: '200px', wordBreak: 'break-all' }}
+          >
+            {webhookUrl}
+          </code>
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={async () => {
+              if (await copyClipboard(webhookUrl)) {
+                notify.success('URL Webhook disalin! Tempelkan di pengaturan Webhook Lynk.id.');
+              }
+            }}
+          >
+            <Copy size={13} /> Salin URL Webhook
+          </button>
+        </div>
+      </section>
+
+      {/* Daftar Produk & Input Cepat Link Checkout Lynk.id */}
+      <div className="adm-page-head">
+        <div>
+          <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Katalog Produk & Link Checkout Lynk.id</h2>
+          <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
+            Tempel link produk Lynk.id kamu pada masing-masing paket. Jika dikosongkan, tombol beli otomatis memakai WhatsApp.
+          </p>
+        </div>
+        <button
+          type="button"
+          className="btn btn-accent btn-sm"
+          onClick={() => setEditingProd({ ...EMPTY_PRODUCT })}
+        >
+          <Plus size={15} /> Tambah Produk
+        </button>
+      </div>
+
+      {/* Form Tambah / Edit Lengkap Produk */}
+      <AnimatePresence>
+        {editingProd && (
+          <motion.form
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -10 }}
+            onSubmit={handleSaveFullProduct}
+            className="ws-panel ws-panel-strong"
+            style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <h3 style={{ fontSize: '18px', fontWeight: 800 }}>
+                {editingProd.id ? 'Edit Produk Pembayaran' : 'Tambah Produk Pembayaran Baru'}
+              </h3>
+              <button
+                type="button"
+                className="btn btn-subtle btn-sm"
+                onClick={() => setEditingProd(null)}
+              >
+                <X size={15} /> Batal
+              </button>
+            </div>
+
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
+                gap: '12px',
+              }}
+            >
+              <div className="field">
+                <label className="field-label">Kode Produk Unik</label>
+                <input
+                  className="input mono"
+                  placeholder="Contoh: CPNS-30"
+                  value={editingProd.product_code}
+                  onChange={(e) =>
+                    setEditingProd({
+                      ...editingProd,
+                      product_code: e.target.value.toUpperCase(),
+                    })
+                  }
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label">Kata Kunci Judul di Lynk.id</label>
+                <input
+                  className="input mono"
+                  placeholder="Contoh: CPNS-30"
+                  value={editingProd.lynk_title_keyword}
+                  onChange={(e) =>
+                    setEditingProd({ ...editingProd, lynk_title_keyword: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label">Cakupan Akses</label>
+                <select
+                  className="select"
+                  value={editingProd.scope}
+                  onChange={(e) => setEditingProd({ ...editingProd, scope: e.target.value })}
+                >
+                  <option value="all">Semua Kategori (All-Access)</option>
+                  {CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label className="field-label">Masa Aktif (Hari)</label>
+                <input
+                  type="number"
+                  min="1"
+                  className="input mono"
+                  value={editingProd.duration_days}
+                  onChange={(e) =>
+                    setEditingProd({ ...editingProd, duration_days: e.target.value })
+                  }
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label">Harga Jual (Rp)</label>
+                <input
+                  type="number"
+                  min="0"
+                  className="input mono"
+                  value={editingProd.price_idr}
+                  onChange={(e) => setEditingProd({ ...editingProd, price_idr: e.target.value })}
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label className="field-label">Harga Coret (Opsional)</label>
+                <input
+                  type="number"
+                  min="0"
+                  className="input mono"
+                  placeholder="125000"
+                  value={editingProd.strike_price_idr || ''}
+                  onChange={(e) =>
+                    setEditingProd({ ...editingProd, strike_price_idr: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label className="field-label">Nama Tampilan Paket</label>
+                <input
+                  className="input"
+                  placeholder="Contoh: Akses Intensif SKD CPNS — 30 Hari"
+                  value={editingProd.display_name}
+                  onChange={(e) =>
+                    setEditingProd({ ...editingProd, display_name: e.target.value })
+                  }
+                  required
+                />
+              </div>
+
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label className="field-label">Subjudul Singkat</label>
+                <input
+                  className="input"
+                  value={editingProd.subtitle || ''}
+                  onChange={(e) => setEditingProd({ ...editingProd, subtitle: e.target.value })}
+                />
+              </div>
+
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label className="field-label">Link Checkout Produk Lynk.id</label>
+                <input
+                  type="url"
+                  className="input"
+                  placeholder="https://lynk.id/usernamekamu/xxxx"
+                  value={editingProd.checkout_url || ''}
+                  onChange={(e) =>
+                    setEditingProd({ ...editingProd, checkout_url: e.target.value })
+                  }
+                />
+              </div>
+
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label className="field-label">Daftar Fitur (Satu baris per fitur)</label>
+                <textarea
+                  className="textarea"
+                  value={editingProd.featuresText || ''}
+                  onChange={(e) =>
+                    setEditingProd({ ...editingProd, featuresText: e.target.value })
+                  }
+                />
+              </div>
+            </div>
+
+            <div style={{ display: 'flex', gap: '18px', flexWrap: 'wrap' }}>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={Boolean(editingProd.is_featured)}
+                  onChange={(e) =>
+                    setEditingProd({ ...editingProd, is_featured: e.target.checked })
+                  }
+                />
+                Tandai sebagai Paket Unggulan
+              </label>
+              <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
+                <input
+                  type="checkbox"
+                  checked={editingProd.is_active !== false}
+                  onChange={(e) =>
+                    setEditingProd({ ...editingProd, is_active: e.target.checked })
+                  }
+                />
+                Tampilkan di Katalog
+              </label>
+            </div>
+
+            <div>
+              <button type="submit" className="btn btn-primary" disabled={savingProd}>
+                <Check size={16} /> {savingProd ? 'Menyimpan...' : 'Simpan Produk'}
+              </button>
+            </div>
+          </motion.form>
+        )}
+      </AnimatePresence>
+
+      {/* Kartu Produk dengan Input Cepat URL Lynk.id */}
+      {loading ? (
+        <div className="ws-panel">Memuat produk pembayaran...</div>
+      ) : (
+        <div
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
+            gap: '16px',
+          }}
+        >
+          {products.map((prod) => (
+            <article key={prod.product_code} className="ws-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                <div>
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                    <span className="tag tag-cobalt mono">[{prod.product_code}]</span>
+                    <span className="tag tag-neutral">{scopeLabel(prod.scope)}</span>
+                    <span className="tag tag-neutral mono">{prod.duration_days} Hari</span>
+                  </div>
+                  <h3 style={{ fontSize: '17px', fontWeight: 800 }}>{prod.display_name}</h3>
+                  <strong className="mono" style={{ fontSize: '15px', color: 'var(--accent)' }}>
+                    {rupiah(prod.price_idr)}
+                  </strong>
+                </div>
+
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-subtle btn-sm"
+                    aria-label="Edit detail produk"
+                    onClick={() =>
+                      setEditingProd({
+                        ...prod,
+                        featuresText: Array.isArray(prod.features)
+                          ? prod.features.join('\n')
+                          : '',
+                      })
+                    }
+                  >
+                    <Edit3 size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-danger btn-sm"
+                    aria-label="Hapus produk"
+                    onClick={() => handleDeleteProd(prod)}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="field">
+                <label className="field-label" style={{ fontSize: '12px' }}>
+                  Link Checkout Lynk.id (sertakan <code className="mono">{prod.lynk_title_keyword || prod.product_code}</code> di judul Lynk.id)
+                </label>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <input
+                    type="url"
+                    className="input"
+                    style={{ flex: 1, minWidth: '180px', minHeight: '38px', fontSize: '13px' }}
+                    placeholder="https://lynk.id/username/produk..."
+                    value={urlDrafts[prod.product_code] ?? ''}
+                    onChange={(e) =>
+                      setUrlDrafts((prev) => ({
+                        ...prev,
+                        [prod.product_code]: e.target.value,
+                      }))
+                    }
+                  />
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={savingUrlId === prod.product_code}
+                    onClick={() => handleQuickSaveUrl(prod)}
+                  >
+                    {savingUrlId === prod.product_code ? '...' : 'Simpan Link'}
+                  </button>
+                  {prod.checkout_url && (
+                    <a
+                      href={prod.checkout_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-subtle btn-sm"
+                      title="Buka link checkout"
+                    >
+                      <ExternalLink size={14} />
+                    </a>
+                  )}
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      )}
+
+      {/* Log Transaksi Masuk Webhook Lynk.id */}
+      <div className="adm-toolbar-row" style={{ marginTop: '10px' }}>
+        <div>
+          <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Log Transaksi Otomatis Lynk.id</h2>
+          <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
+            Setiap pembayaran lunas dari Lynk.id tercatat otomatis di sini. Jika pembeli salah mengetik email, klik Perbaiki Email.
+          </p>
+        </div>
+        <button type="button" className="btn btn-subtle btn-sm" onClick={loadAll}>
+          <RefreshCw size={14} /> Segarkan Transaksi
+        </button>
+      </div>
+
+      {orders.length === 0 ? (
+        <div className="ws-panel" style={{ color: 'var(--ink-secondary)', fontSize: '14px' }}>
+          Belum ada transaksi webhook Lynk.id yang masuk. Setelah webhook disambungkan dan ada pembelian selesai, datanya langsung muncul di sini.
+        </div>
+      ) : (
+        <>
+          <div className="ws-table-wrap adm-desktop-table">
+            <table className="ws-table">
+              <thead>
+                <tr>
+                  <th>Ref ID & Waktu</th>
+                  <th>Pembeli & Email Akun</th>
+                  <th>Produk Dibeli</th>
+                  <th>Nominal</th>
+                  <th>Status Aktivasi</th>
+                  <th>Bantuan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {orders.map((ord) => (
+                  <tr key={ord.id}>
+                    <td>
+                      <strong className="mono" style={{ fontSize: '13px', display: 'block' }}>
+                        {ord.ref_id}
+                      </strong>
+                      <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+                        {new Date(ord.created_at).toLocaleString('id-ID')}
+                      </span>
+                    </td>
+                    <td>
+                      <strong>{ord.buyer_name || '-'}</strong>
+                      <span className="mono" style={{ display: 'block', fontSize: '12.5px', color: 'var(--cobalt)' }}>
+                        {ord.resolved_email}
+                      </span>
+                      {ord.buyer_notes && (
+                        <small style={{ color: 'var(--ink-muted)', display: 'block' }}>
+                          Catatan: {ord.buyer_notes}
+                        </small>
+                      )}
+                    </td>
+                    <td>
+                      <strong style={{ display: 'block', fontSize: '13.5px' }}>{ord.item_title}</strong>
+                      <span className="tag tag-neutral mono" style={{ fontSize: '11px' }}>
+                        {scopeLabel(ord.scope)} · {ord.duration_days}h
+                      </span>
+                    </td>
+                    <td className="mono" style={{ fontWeight: 700 }}>
+                      {rupiah(ord.amount_paid)}
+                    </td>
+                    <td>
+                      {ord.status === 'activated' ? (
+                        <span className="tag tag-emerald">Aktif Otomatis</span>
+                      ) : (
+                        <span className="tag tag-amber">Menunggu Daftar Akun</span>
+                      )}
+                    </td>
+                    <td>
+                      {ord.status !== 'activated' && (
+                        <>
+                          {fixOrderId === ord.id ? (
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                              <input
+                                type="email"
+                                className="input"
+                                placeholder="emailbenar@gmail.com"
+                                value={fixEmail}
+                                onChange={(e) => setFixEmail(e.target.value)}
+                                style={{ minHeight: '34px', width: '180px', fontSize: '12.5px' }}
+                              />
+                              <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                disabled={fixingBusy}
+                                onClick={() => handleFixEmail(ord)}
+                              >
+                                Simpan
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-subtle btn-sm"
+                                onClick={() => setFixOrderId(null)}
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => {
+                                setFixOrderId(ord.id);
+                                setFixEmail(ord.resolved_email);
+                              }}
+                            >
+                              Perbaiki Email
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Mobile Order Cards */}
+          <div className="adm-mobile-cards">
+            {orders.map((ord) => (
+              <article key={ord.id} className="adm-m-card">
+                <div className="adm-m-card-top">
+                  <div>
+                    <strong className="mono" style={{ fontSize: '13px', display: 'block' }}>
+                      {ord.ref_id}
+                    </strong>
+                    <strong style={{ fontSize: '15.5px' }}>{ord.buyer_name || 'Pembeli'}</strong>
+                    <span className="mono" style={{ display: 'block', fontSize: '12.5px', color: 'var(--cobalt)' }}>
+                      {ord.resolved_email}
+                    </span>
+                  </div>
+                  {ord.status === 'activated' ? (
+                    <span className="tag tag-emerald">Aktif</span>
+                  ) : (
+                    <span className="tag tag-amber">Menunggu Akun</span>
+                  )}
+                </div>
+
+                <div className="adm-m-meta">
+                  <span>{ord.item_title}</span>
+                  <span>•</span>
+                  <strong className="mono">{rupiah(ord.amount_paid)}</strong>
+                  <span>•</span>
+                  <span>{ord.duration_days} hari</span>
+                </div>
+
+                {ord.status !== 'activated' && (
+                  <div className="adm-m-actions">
+                    {fixOrderId === ord.id ? (
+                      <div style={{ display: 'flex', gap: '6px', width: '100%', flexWrap: 'wrap' }}>
+                        <input
+                          type="email"
+                          className="input"
+                          placeholder="emailbenar@gmail.com"
+                          value={fixEmail}
+                          onChange={(e) => setFixEmail(e.target.value)}
+                          style={{ flex: 1, minHeight: '38px' }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={fixingBusy}
+                          onClick={() => handleFixEmail(ord)}
+                        >
+                          Simpan
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ width: '100%' }}
+                        onClick={() => {
+                          setFixOrderId(ord.id);
+                          setFixEmail(ord.resolved_email);
+                        }}
+                      >
+                        Perbaiki Email Pembeli
+                      </button>
+                    )}
+                  </div>
+                )}
+              </article>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
