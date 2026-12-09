@@ -20,6 +20,8 @@ import {
   adminDeletePaymentProduct,
   adminFetchPaymentOrders,
   adminReassignOrderEmail,
+  fetchWebhookHealth,
+  adminManualGrantTryout,
 } from '../lib/api.js';
 import { categoryLabel, scopeLabel } from '../lib/scoring.js';
 
@@ -96,6 +98,15 @@ export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
   const [fixEmail, setFixEmail] = useState('');
   const [fixingBusy, setFixingBusy] = useState(false);
 
+  // Webhook server diagnostics & 1-click manual activation
+  const [webhookHealth, setWebhookHealth] = useState(null);
+  const [manualForm, setManualForm] = useState({
+    tryoutId: '',
+    email: '',
+    days: 30,
+  });
+  const [manualBusy, setManualBusy] = useState(false);
+
   const webhookUrl =
     typeof window !== 'undefined'
       ? `${window.location.origin}/api/lynk-webhook`
@@ -146,7 +157,41 @@ export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
 
   useEffect(() => {
     loadAll();
+    fetchWebhookHealth()
+      .then(setWebhookHealth)
+      .catch(() => setWebhookHealth(null));
   }, [loadAll]);
+
+  useEffect(() => {
+    if (!manualForm.tryoutId && paidTryouts.length > 0) {
+      setManualForm((prev) => ({ ...prev, tryoutId: paidTryouts[0].id }));
+    }
+  }, [paidTryouts, manualForm.tryoutId]);
+
+  const handleManualGrant = async (e) => {
+    e.preventDefault();
+    if (!manualForm.tryoutId || !manualForm.email.trim()) {
+      notify.error('Pilih paket tryout berbayar dan isi email peserta.');
+      return;
+    }
+    setManualBusy(true);
+    try {
+      const res = await adminManualGrantTryout(manualForm);
+      if (res.status === 'activated') {
+        notify.success(`Paket langsung aktif untuk akun ${manualForm.email.trim()}!`);
+      } else {
+        notify.info(
+          `Akses dicatat untuk ${manualForm.email.trim()} dan akan aktif otomatis saat email tersebut mendaftar akun.`
+        );
+      }
+      setManualForm((prev) => ({ ...prev, email: '' }));
+      await loadAll({ silent: true });
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setManualBusy(false);
+    }
+  };
 
   const openAddFormForTryout = (tryout) => {
     const target = tryout || unlistedPaidTryouts[0];
@@ -319,6 +364,29 @@ export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
             <Copy size={13} /> Salin URL Webhook
           </button>
         </div>
+
+        {webhookHealth && (
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+            {webhookHealth.supabaseReady && webhookHealth.serviceRoleValid ? (
+              <span className="tag tag-emerald mono">
+                ✓ SUPABASE SERVICE_ROLE AKTIF
+              </span>
+            ) : webhookHealth.detectedKeyRole === 'anon' ? (
+              <span className="tag tag-crimson">
+                ⚠ SUPABASE_SERVICE_ROLE_KEY di Vercel salah terisi Anon Key! Ganti dengan Secret / service_role Key.
+              </span>
+            ) : (
+              <span className="tag tag-amber">
+                ⚠ SUPABASE_SERVICE_ROLE_KEY belum terbaca di Vercel Environment Variables.
+              </span>
+            )}
+            <span className={`tag mono ${webhookHealth.signatureProtection ? 'tag-cobalt' : 'tag-neutral'}`}>
+              {webhookHealth.signatureProtection
+                ? '✓ SIGNATURE LYNK_MERCHANT_KEY AKTIF'
+                : 'SIGNATURE MERCHANT KEY BELUM DISET'}
+            </span>
+          </div>
+        )}
       </section>
 
       {/* Header Daftar Produk */}
@@ -742,6 +810,80 @@ export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
         </div>
       )}
 
+      {/* Aktivasi Manual 1-Klik (Untuk Susulkan Transaksi Sebelumnya / Pembeli Manual tanpa Kode Voucher) */}
+      {paidTryouts.length > 0 && (
+        <form
+          onSubmit={handleManualGrant}
+          className="ws-panel"
+          style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+        >
+          <div>
+            <span className="tag tag-cobalt mono" style={{ marginBottom: '4px' }}>
+              AKTIVASI INSTAN KE EMAIL
+            </span>
+            <h3 style={{ fontSize: '17.5px', fontWeight: 800 }}>
+              Buka Akses Paket Berbayar Langsung ke Email Peserta
+            </h3>
+            <p style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>
+              Gunakan fitur ini untuk menyusulkan transaksi yang dilakukan sebelum webhook aktif atau mengaktifkan pembeli langsung tanpa perlu kode voucher.
+            </p>
+          </div>
+
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
+              gap: '10px',
+              alignItems: 'end',
+            }}
+          >
+            <div className="field">
+              <label className="field-label">Paket Tryout Berbayar</label>
+              <select
+                className="select"
+                value={manualForm.tryoutId}
+                onChange={(e) => setManualForm({ ...manualForm, tryoutId: e.target.value })}
+                required
+              >
+                {paidTryouts.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    [{categoryLabel(t.category)}] {t.title} ({t.question_count} Soal)
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="field">
+              <label className="field-label">Email Akun Peserta</label>
+              <input
+                type="email"
+                className="input"
+                placeholder="emailpeserta@gmail.com"
+                value={manualForm.email}
+                onChange={(e) => setManualForm({ ...manualForm, email: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="field">
+              <label className="field-label">Masa Aktif (Hari)</label>
+              <input
+                type="number"
+                min="1"
+                className="input mono"
+                value={manualForm.days}
+                onChange={(e) => setManualForm({ ...manualForm, days: e.target.value })}
+                required
+              />
+            </div>
+
+            <button type="submit" className="btn btn-primary" disabled={manualBusy}>
+              <Check size={15} /> {manualBusy ? 'Mengaktifkan...' : 'Aktifkan Sekarang'}
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Log Transaksi Masuk Webhook Lynk.id */}
       <div className="adm-toolbar-row" style={{ marginTop: '10px' }}>
         <div>
@@ -807,6 +949,8 @@ export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
                     <td>
                       {ord.status === 'activated' ? (
                         <span className="tag tag-emerald">Aktif Otomatis</span>
+                      ) : ord.status === 'failed' ? (
+                        <span className="tag tag-crimson">Produk Belum Cocok</span>
                       ) : (
                         <span className="tag tag-amber">Menunggu Daftar Akun</span>
                       )}

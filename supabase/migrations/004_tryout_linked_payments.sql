@@ -316,8 +316,10 @@ declare
   v_exp timestamptz;
   v_order public.payment_orders;
 begin
-  if coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role'
-     and session_user not in ('postgres', 'supabase_admin') then
+  if coalesce(auth.role(), '') <> 'service_role'
+     and coalesce((nullif(current_setting('request.jwt.claims', true), '')::jsonb ->> 'role'), '') <> 'service_role'
+     and coalesce(current_setting('request.jwt.claim.role', true), '') <> 'service_role'
+     and session_user not in ('postgres', 'supabase_admin', 'service_role') then
     raise exception 'Forbidden: hanya endpoint server webhook resmi yang diizinkan.';
   end if;
 

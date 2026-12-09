@@ -1405,3 +1405,67 @@ export async function adminReassignOrderEmail(orderId, newEmail) {
   if (error) throw new Error(error.message);
   return data;
 }
+
+export async function fetchWebhookHealth() {
+  if (isDemoModeActive()) {
+    return {
+      ok: true,
+      supabaseReady: true,
+      serviceRoleValid: true,
+      detectedKeyRole: 'service_role',
+      signatureProtection: true,
+    };
+  }
+  const resp = await fetch('/api/lynk-webhook', { method: 'GET' });
+  if (!resp.ok) throw new Error('Gagal memeriksa endpoint /api/lynk-webhook');
+  return resp.json();
+}
+
+export async function adminManualGrantTryout({ email, tryoutId, days = 30 }) {
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) throw new Error('Masukkan alamat email peserta.');
+  if (!tryoutId) throw new Error('Pilih paket tryout berbayar terlebih dahulu.');
+
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const user = store.profiles.find((p) => p.email.toLowerCase() === cleanEmail);
+    const tryout = store.tryouts.find((t) => t.id === tryoutId);
+    if (!tryout) throw new Error('Paket tryout tidak ditemukan.');
+    const scope = `tryout:${tryout.id}`;
+    const nextExp = new Date(Date.now() + (Number(days) || 30) * 86400000).toISOString();
+    if (user) {
+      const existing = store.entitlements.find(
+        (e) => e.user_id === user.id && e.scope === scope
+      );
+      if (existing) existing.expires_at = nextExp;
+      else store.entitlements.push({ id: uid('ent'), user_id: user.id, scope, expires_at: nextExp });
+      writeDemoStore(store);
+      return { ok: true, status: 'activated', expiresAt: nextExp };
+    }
+    return { ok: true, status: 'pending_signup' };
+  }
+
+  const { data: sessionRes } = await supabase.auth.getSession();
+  const token = sessionRes?.session?.access_token;
+  if (!token) throw new Error('Sesi login admin tidak ditemukan. Silakan masuk ulang.');
+
+  const resp = await fetch('/api/lynk-webhook', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({
+      action: 'admin_manual_grant',
+      email: cleanEmail,
+      tryout_id: tryoutId,
+      duration_days: Number(days) || 30,
+    }),
+  });
+
+  const json = await resp.json().catch(() => ({}));
+  if (!resp.ok || !json.ok) {
+    throw new Error(json.error || `Gagal mengaktifkan paket (HTTP ${resp.status}).`);
+  }
+  return json;
+}
