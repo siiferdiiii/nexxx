@@ -361,7 +361,7 @@ export default function StudentWorkspace({
                 {displayName}
               </strong>
               <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
-                {isStaff ? 'Administrator' : `Formasi ${activeFormationRule?.label || 'Umum'}`}
+                {isStaff ? 'Administrator' : activeFormationRule?.label || 'Formasi Umum'}
               </span>
             </div>
           )}

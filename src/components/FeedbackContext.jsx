@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X, AlertTriangle, CheckCircle2, Info } from 'lucide-react';
 
@@ -21,11 +21,14 @@ export function FeedbackProvider({ children }) {
     [dismissToast]
   );
 
-  const notify = {
-    success: (msg) => pushToast('success', msg),
-    error: (msg) => pushToast('error', msg),
-    info: (msg) => pushToast('info', msg),
-  };
+  const notify = useMemo(
+    () => ({
+      success: (msg) => pushToast('success', msg),
+      error: (msg) => pushToast('error', msg),
+      info: (msg) => pushToast('info', msg),
+    }),
+    [pushToast]
+  );
 
   const confirm = useCallback(
     ({
@@ -64,8 +67,10 @@ export function FeedbackProvider({ children }) {
     return () => window.removeEventListener('keydown', onKey);
   }, [dialog, closeDialog]);
 
+  const ctxValue = useMemo(() => ({ notify, confirm }), [notify, confirm]);
+
   return (
-    <FeedbackContext.Provider value={{ notify, confirm }}>
+    <FeedbackContext.Provider value={ctxValue}>
       {children}
 
       {/* Toast Stack */}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ThemeProvider } from './components/ThemeContext.jsx';
 import { FeedbackProvider, useFeedback } from './components/FeedbackContext.jsx';
 import { SmoothScrollProvider } from './components/SmoothScroll.jsx';
@@ -53,6 +53,7 @@ function AppShell() {
   const [screen, setScreen] = useState('student');
   const [activeExamTryout, setActiveExamTryout] = useState(null);
   const [activeReviewAttempt, setActiveReviewAttempt] = useState(null);
+  const loadedUserIdRef = useRef(null);
 
   useEffect(() => {
     let mounted = true;
@@ -68,6 +69,7 @@ function AppShell() {
         setRecoveryMode(true);
       }
       if (!sess) {
+        loadedUserIdRef.current = null;
         setAuthMode(null);
         setRecoveryMode(false);
         setProfile(null);
@@ -124,10 +126,15 @@ function AppShell() {
   );
 
   useEffect(() => {
-    if (!session?.user?.id) return;
+    const uid = session?.user?.id;
+    if (!uid) return;
+    // Jangan pernah reset screen yang sedang aktif (Admin Studio / Ruang Ujian)
+    // saat terjadi re-render, notifikasi toast, atau refresh token Supabase di background!
+    if (loadedUserIdRef.current === uid) return;
+    loadedUserIdRef.current = uid;
+
     setWorkspaceReady(false);
-    refreshWorkspace(session.user.id).then(() => {
-      // Jika masuk lewat tombol cepat Admin, langsung buka Admin Studio
+    refreshWorkspace(uid).then(() => {
       if (session.profile?.role === 'admin') {
         setScreen('admin');
       } else {
