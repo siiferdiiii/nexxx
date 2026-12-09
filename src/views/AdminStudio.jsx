@@ -246,7 +246,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
     try {
       await adminSaveTryout({ ...t, is_free: !t.is_free });
       notify.success(
-        !t.is_free ? 'Paket kini dapat diakses Gratis.' : 'Paket diubah menjadi Akses Voucher.'
+        !t.is_free ? 'Paket kini dapat diakses Gratis.' : 'Paket diubah menjadi Berbayar.'
       );
       await loadTryouts({ silent: true });
     } catch (err) {
@@ -386,7 +386,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
   };
 
   const handleCopyVoucherMsg = async (v) => {
-    const msg = `Terima kasih telah memesan akses Nexora.\nKode Voucher: ${v.code}\nCakupan: ${scopeLabel(v.scope)} (${v.duration_days} hari).\nMasukkan di menu Tukar Voucher setelah masuk akun.`;
+    const msg = `Terima kasih telah memesan akses Nexora.\nKode Voucher: ${v.code}\nPaket: ${scopeLabel(v.scope, tryouts)} (${v.duration_days} hari).\nMasukkan di menu Beli Paket & Voucher setelah masuk akun.`;
     if (await copyClipboard(msg)) {
       notify.success('Pesan siap kirim untuk pembeli telah disalin.');
     }
@@ -692,9 +692,9 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
                                   type="button"
                                   onClick={() => handleToggleFree(t)}
                                   className={`tag ${t.is_free ? 'tag-emerald' : 'tag-amber'}`}
-                                  title="Klik untuk ubah Gratis / Voucher"
+                                  title="Klik untuk ubah Gratis / Berbayar"
                                 >
-                                  {t.is_free ? 'Gratis' : 'Voucher'}
+                                  {t.is_free ? 'Gratis' : 'Berbayar'}
                                 </button>
                               </td>
                               <td>
@@ -756,7 +756,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
                               onClick={() => handleToggleFree(t)}
                               className={`tag ${t.is_free ? 'tag-emerald' : 'tag-amber'}`}
                             >
-                              {t.is_free ? 'Gratis' : 'Akses Voucher'}
+                              {t.is_free ? 'Gratis' : 'Berbayar'}
                             </button>
                           </div>
 
@@ -1255,18 +1255,31 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
                   />
                 </div>
                 <div className="field">
-                  <label className="field-label">Cakupan Kategori</label>
+                  <label className="field-label">Cakupan Paket / Kategori</label>
                   <select
                     className="select"
                     value={vForm.scope}
                     onChange={(e) => setVForm({ ...vForm, scope: e.target.value })}
                   >
-                    <option value="all">Semua Kategori (All-Access)</option>
-                    {CATEGORIES.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
+                    {tryouts.some((t) => !t.is_free) && (
+                      <optgroup label="Paket Tryout Berbayar Spesifik">
+                        {tryouts
+                          .filter((t) => !t.is_free)
+                          .map((t) => (
+                            <option key={t.id} value={`tryout:${t.id}`}>
+                              [{categoryLabel(t.category)}] {t.title} ({t.question_count} Soal)
+                            </option>
+                          ))}
+                      </optgroup>
+                    )}
+                    <optgroup label="Bundel Kategori">
+                      <option value="all">Semua Kategori (All-Access)</option>
+                      {CATEGORIES.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          Semua Paket {c.name}
+                        </option>
+                      ))}
+                    </optgroup>
                   </select>
                 </div>
                 <div className="field">
@@ -1364,7 +1377,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
                       <td className="mono" style={{ fontWeight: 800 }}>
                         {v.code}
                       </td>
-                      <td>{scopeLabel(v.scope)}</td>
+                      <td>{scopeLabel(v.scope, tryouts)}</td>
                       <td className="mono">{v.duration_days} hari</td>
                       <td>
                         <span
@@ -1419,7 +1432,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
                   </div>
 
                   <div className="adm-m-meta">
-                    <span>{scopeLabel(v.scope)}</span>
+                    <span>{scopeLabel(v.scope, tryouts)}</span>
                     <span>•</span>
                     <span className="mono">{v.duration_days} hari</span>
                   </div>
@@ -1738,7 +1751,12 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
         {/* ====================================================================
             TAB 5: LYNK.ID AUTOMATIC PAYMENTS & TRANSACTION LOG
            ==================================================================== */}
-        {tab === 'payments' && <AdminLynkTab />}
+        {tab === 'payments' && (
+          <AdminLynkTab
+            tryouts={tryouts}
+            onNavigateToTryouts={() => setTab('tryouts')}
+          />
+        )}
       </main>
     </div>
   );

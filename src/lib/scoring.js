@@ -32,8 +32,16 @@ export const CATEGORIES = [
 export const categoryLabel = (id) =>
   CATEGORIES.find((c) => c.id === id)?.name || String(id || '').toUpperCase();
 
-export const scopeLabel = (scope) =>
-  scope === 'all' ? 'Semua Kategori (All-Access)' : categoryLabel(scope);
+export const scopeLabel = (scope, tryoutsList = []) => {
+  const raw = String(scope || '');
+  if (raw === 'all') return 'Semua Kategori (All-Access)';
+  if (raw.startsWith('tryout:')) {
+    const tid = raw.slice(7);
+    const found = Array.isArray(tryoutsList) ? tryoutsList.find((t) => t.id === tid) : null;
+    return found ? found.title : 'Paket Tryout Khusus';
+  }
+  return categoryLabel(raw);
+};
 
 export const SKD_SUBTESTS = [
   { id: 'TWK', name: 'TWK', full: 'Tes Wawasan Kebangsaan', officialMax: 150 },

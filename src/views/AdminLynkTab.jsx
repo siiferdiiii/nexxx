@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
+  AlertTriangle,
+  BookOpen,
   Check,
   Copy,
   Edit3,
@@ -19,25 +21,7 @@ import {
   adminFetchPaymentOrders,
   adminReassignOrderEmail,
 } from '../lib/api.js';
-import { CATEGORIES, scopeLabel } from '../lib/scoring.js';
-
-const EMPTY_PRODUCT = {
-  id: null,
-  product_code: '',
-  display_name: '',
-  subtitle: '',
-  scope: 'cpns',
-  duration_days: 30,
-  price_idr: 99000,
-  strike_price_idr: '',
-  lynk_title_keyword: '',
-  checkout_url: '',
-  featuresText:
-    'Penilaian presisi CAT BKN\nTimer server anti-reset & Ragu-ragu\nPembahasan lengkap & peringkat nasional',
-  is_featured: false,
-  is_active: true,
-  sort_order: 5,
-};
+import { categoryLabel, scopeLabel } from '../lib/scoring.js';
 
 const rupiah = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
 
@@ -50,7 +34,50 @@ async function copyClipboard(text) {
   }
 }
 
-export default function AdminLynkTab() {
+function makeProductCodeFromTryout(tryout) {
+  const cat = String(tryout?.category || 'TO')
+    .toUpperCase()
+    .slice(0, 4);
+  const idClean = String(tryout?.id || '')
+    .replace(/[^a-zA-Z0-9]/g, '')
+    .toUpperCase();
+  const suffix = idClean.slice(0, 4) || String(Math.floor(1000 + Math.random() * 9000));
+  return `TO-${cat}-${suffix}`;
+}
+
+function buildDraftFromTryout(tryout) {
+  const code = makeProductCodeFromTryout(tryout);
+  const modeDesc =
+    tryout?.scoring_mode === 'skd'
+      ? 'Penilaian presisi CAT BKN (TWK/TIU +5, TKP skala 1–5)'
+      : tryout?.scoring_mode === 'irt'
+      ? 'Skala penilaian terstandar 0–1000'
+      : 'Penilaian otomatis terstandar';
+
+  return {
+    id: null,
+    tryout_id: tryout?.id || '',
+    product_code: code,
+    display_name: tryout?.title || '',
+    subtitle: tryout?.subtitle || '',
+    duration_days: 30,
+    price_idr: 35000,
+    strike_price_idr: '',
+    lynk_title_keyword: code,
+    checkout_url: '',
+    featuresText: [
+      `${tryout?.question_count ?? 0} butir soal · Durasi ${tryout?.duration_minutes ?? 60} menit`,
+      modeDesc,
+      'Timer server anti-reset & penanda soal Ragu-ragu',
+      'Pembahasan lengkap & papan peringkat peserta',
+    ].join('\n'),
+    is_featured: false,
+    is_active: true,
+    sort_order: 1,
+  };
+}
+
+export default function AdminLynkTab({ tryouts = [], onNavigateToTryouts }) {
   const { notify, confirm } = useFeedback();
 
   const [products, setProducts] = useState([]);
@@ -73,6 +100,25 @@ export default function AdminLynkTab() {
     typeof window !== 'undefined'
       ? `${window.location.origin}/api/lynk-webhook`
       : 'https://nexxx-ora.vercel.app/api/lynk-webhook';
+
+  // HANYA paket tryout dari Bank Tryout & Soal yang status aksesnya TIDAK GRATIS (is_free === false)
+  const paidTryouts = useMemo(() => tryouts.filter((t) => !t.is_free), [tryouts]);
+
+  // Paket tryout berbayar yang belum didaftarkan ke produk Lynk.id
+  const unlistedPaidTryouts = useMemo(
+    () => paidTryouts.filter((t) => !products.some((p) => p.tryout_id === t.id)),
+    [paidTryouts, products]
+  );
+
+  // Opsi dropdown saat tambah / edit produk
+  const selectableTryouts = useMemo(() => {
+    if (!editingProd) return unlistedPaidTryouts;
+    return paidTryouts.filter(
+      (t) =>
+        t.id === editingProd.tryout_id ||
+        !products.some((p) => p.tryout_id === t.id && p.id !== editingProd.id)
+    );
+  }, [editingProd, paidTryouts, products, unlistedPaidTryouts]);
 
   const loadAll = useCallback(
     async ({ silent = false } = {}) => {
@@ -102,6 +148,36 @@ export default function AdminLynkTab() {
     loadAll();
   }, [loadAll]);
 
+  const openAddFormForTryout = (tryout) => {
+    const target = tryout || unlistedPaidTryouts[0];
+    if (!target) {
+      if (paidTryouts.length === 0) {
+        notify.info(
+          'Belum ada paket Berbayar di Bank Tryout & Soal. Ubah akses paket dari Gratis ke Berbayar terlebih dahulu.'
+        );
+      } else {
+        notify.info('Seluruh paket tryout berbayar sudah ditambahkan ke daftar produk Lynk.id.');
+      }
+      return;
+    }
+    setEditingProd(buildDraftFromTryout(target));
+  };
+
+  const handleSelectTryoutInForm = (tryoutId) => {
+    const picked = paidTryouts.find((t) => t.id === tryoutId);
+    if (!picked) return;
+    const fresh = buildDraftFromTryout(picked);
+    setEditingProd((prev) => ({
+      ...prev,
+      tryout_id: picked.id,
+      product_code: prev?.id ? prev.product_code : fresh.product_code,
+      lynk_title_keyword: prev?.id ? prev.lynk_title_keyword : fresh.lynk_title_keyword,
+      display_name: fresh.display_name,
+      subtitle: fresh.subtitle,
+      featuresText: fresh.featuresText,
+    }));
+  };
+
   const handleQuickSaveUrl = async (prod) => {
     const nextUrl = (urlDrafts[prod.product_code] || '').trim();
     setSavingUrlId(prod.product_code);
@@ -112,10 +188,12 @@ export default function AdminLynkTab() {
       });
       setProducts((prev) =>
         prev.map((item) =>
-          item.product_code === prod.product_code ? { ...item, ...saved, checkout_url: nextUrl } : item
+          item.product_code === prod.product_code
+            ? { ...item, ...saved, checkout_url: nextUrl }
+            : item
         )
       );
-      notify.success(`Link checkout untuk ${prod.product_code} berhasil disimpan!`);
+      notify.success(`Link checkout untuk ${prod.display_name} berhasil disimpan!`);
       await loadAll({ silent: true });
     } catch (err) {
       notify.error(err.message);
@@ -126,6 +204,10 @@ export default function AdminLynkTab() {
 
   const handleSaveFullProduct = async (e) => {
     e.preventDefault();
+    if (!editingProd?.tryout_id) {
+      notify.error('Pilih paket tryout berbayar terlebih dahulu.');
+      return;
+    }
     setSavingProd(true);
     try {
       const features = String(editingProd.featuresText || '')
@@ -137,7 +219,7 @@ export default function AdminLynkTab() {
         ...editingProd,
         features,
       });
-      notify.success('Produk pembayaran berhasil disimpan.');
+      notify.success('Produk tryout berbayar berhasil disimpan ke katalog Lynk.id!');
       setEditingProd(null);
       await loadAll({ silent: true });
     } catch (err) {
@@ -149,15 +231,16 @@ export default function AdminLynkTab() {
 
   const handleDeleteProd = async (prod) => {
     const ok = await confirm({
-      title: `Hapus Produk "${prod.display_name}"?`,
-      description: 'Produk ini akan dihapus dari katalog pembelian di halaman depan & dashboard.',
-      confirmLabel: 'Hapus Produk',
+      title: `Hapus Produk "${prod.display_name}" dari Lynk.id?`,
+      description:
+        'Produk ini dihapus dari daftar pembelian Lynk.id (paket soalnya di Bank Tryout & Soal tetap aman dan tidak ikut terhapus).',
+      confirmLabel: 'Hapus dari Produk',
       tone: 'danger',
     });
     if (!ok) return;
     try {
       await adminDeletePaymentProduct(prod.id);
-      notify.success('Produk dihapus.');
+      notify.success('Produk dihapus dari daftar pembelian.');
       await loadAll({ silent: true });
     } catch (err) {
       notify.error(err.message);
@@ -193,15 +276,14 @@ export default function AdminLynkTab() {
         <div className="adm-toolbar-row">
           <div>
             <span className="tag tag-accent mono" style={{ marginBottom: '6px' }}>
-              WEBHOOK OTOMATIS 24 JAM
+              WEBHOOK OTOMATIS PER PAKET TRYOUT
             </span>
             <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Integrasi Pembayaran Lynk.id</h2>
-            <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '68ch' }}>
-              1. Tempel URL Webhook di bawah ke <strong>Lynk.id → Settings → Integrations → Webhooks</strong>, lalu pasang{' '}
-              <code className="mono">LYNK_MERCHANT_KEY</code> & <code className="mono">SUPABASE_SERVICE_ROLE_KEY</code> di Vercel.
+            <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '72ch' }}>
+              1. Hanya paket di <strong>Bank Tryout & Soal</strong> yang berstatus <strong>Berbayar / Voucher</strong> (tidak gratis) yang bisa dijual di sini.
               <br />
-              2. Saat membuat produk di Lynk.id, cantumkan <strong>Kode Produk</strong> pada judul produknya (contoh:{' '}
-              <code className="mono">[CPNS-30] Paket Tryout SKD CPNS</code>), lalu tempel link produknya di bawah.
+              2. Saat membuat produk di Lynk.id, cantumkan <strong>Kode Produk</strong> pada judul produk Lynk.id (contoh:{' '}
+              <code className="mono">[TO-CPNS-XXXX] Tryout SKD CPNS</code>), lalu tempel link produknya di bawah. Begitu peserta membayar, hanya paket tryout tersebut yang otomatis terbuka!
             </p>
           </div>
         </div>
@@ -239,24 +321,100 @@ export default function AdminLynkTab() {
         </div>
       </section>
 
-      {/* Daftar Produk & Input Cepat Link Checkout Lynk.id */}
+      {/* Header Daftar Produk */}
       <div className="adm-page-head">
         <div>
-          <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Katalog Produk & Link Checkout Lynk.id</h2>
+          <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Produk Tryout Berbayar & Link Checkout Lynk.id</h2>
           <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
-            Tempel link produk Lynk.id kamu pada masing-masing paket. Jika dikosongkan, tombol beli otomatis memakai WhatsApp.
+            Pilih paket berbayar dari Bank Tryout & Soal, tentukan harga, lalu tempel link checkout Lynk.id.
           </p>
         </div>
-        <button
-          type="button"
-          className="btn btn-accent btn-sm"
-          onClick={() => setEditingProd({ ...EMPTY_PRODUCT })}
-        >
-          <Plus size={15} /> Tambah Produk
-        </button>
+        {unlistedPaidTryouts.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-accent btn-sm"
+            onClick={() => openAddFormForTryout(unlistedPaidTryouts[0])}
+          >
+            <Plus size={15} /> Tambah dari Bank Tryout ({unlistedPaidTryouts.length})
+          </button>
+        )}
       </div>
 
-      {/* Form Tambah / Edit Lengkap Produk */}
+      {/* Shortcut 1-Klik untuk Paket Berbayar di Bank Tryout yang Belum Ditambahkan */}
+      {!editingProd && unlistedPaidTryouts.length > 0 && (
+        <section
+          className="ws-panel"
+          style={{
+            background: 'var(--bg-subtle)',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <strong style={{ fontSize: '14px' }}>
+              Paket Berbayar di Bank Soal yang Siap Dijual ({unlistedPaidTryouts.length} paket):
+            </strong>
+            <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
+              Klik untuk langsung mengatur harga & link Lynk.id
+            </span>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {unlistedPaidTryouts.map((t) => (
+              <div
+                key={t.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                  padding: '10px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-surface)',
+                  border: '1px solid var(--line)',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', marginBottom: '2px' }}>
+                    <span className="tag tag-cobalt mono">{categoryLabel(t.category)}</span>
+                    <span className="tag tag-neutral mono">{t.question_count} Soal · {t.duration_minutes} mnt</span>
+                    {!t.is_published && <span className="tag tag-amber">Masih Draf</span>}
+                  </div>
+                  <strong style={{ fontSize: '14.5px', display: 'block' }}>{t.title}</strong>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => openAddFormForTryout(t)}
+                >
+                  <Plus size={14} /> Jadikan Produk Lynk.id
+                </button>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Info jika sama sekali belum ada paket berbayar di Bank Tryout & Soal */}
+      {paidTryouts.length === 0 && (
+        <section className="ws-panel" style={{ display: 'flex', flexDirection: 'column', gap: '10px', alignItems: 'flex-start' }}>
+          <span className="tag tag-amber">BELUM ADA PAKET BERBAYAR</span>
+          <h3 style={{ fontSize: '17px', fontWeight: 800 }}>
+            Semua paket di Bank Tryout & Soal saat ini masih berstatus Gratis
+          </h3>
+          <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', maxWidth: '64ch' }}>
+            Buka tab <strong>Bank Tryout & Soal</strong>, lalu buat paket baru dengan akses <strong>Berbayar / Voucher</strong> (atau klik tombol status akses <em>Gratis</em> pada tabel paket untuk mengubahnya menjadi <em>Berbayar</em>).
+          </p>
+          {onNavigateToTryouts && (
+            <button type="button" className="btn btn-primary btn-sm" onClick={onNavigateToTryouts}>
+              <BookOpen size={14} /> Buka Bank Tryout & Soal
+            </button>
+          )}
+        </section>
+      )}
+
+      {/* Form Tambah / Edit Produk Berbasis Paket Tryout Berbayar */}
       <AnimatePresence>
         {editingProd && (
           <motion.form
@@ -267,9 +425,9 @@ export default function AdminLynkTab() {
             className="ws-panel ws-panel-strong"
             style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
               <h3 style={{ fontSize: '18px', fontWeight: 800 }}>
-                {editingProd.id ? 'Edit Produk Pembayaran' : 'Tambah Produk Pembayaran Baru'}
+                {editingProd.id ? 'Edit Produk Paket Tryout' : 'Tambah Produk dari Bank Tryout Berbayar'}
               </h3>
               <button
                 type="button"
@@ -283,66 +441,52 @@ export default function AdminLynkTab() {
             <div
               style={{
                 display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))',
+                gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
                 gap: '12px',
               }}
             >
+              <div className="field" style={{ gridColumn: '1 / -1' }}>
+                <label className="field-label">Pilih Paket Tryout Berbayar (dari Bank Tryout & Soal)</label>
+                <select
+                  className="select"
+                  value={editingProd.tryout_id || ''}
+                  onChange={(e) => handleSelectTryoutInForm(e.target.value)}
+                  disabled={Boolean(editingProd.id)}
+                  required
+                >
+                  <option value="" disabled>
+                    -- Pilih Paket Tryout Berbayar --
+                  </option>
+                  {selectableTryouts.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      [{categoryLabel(t.category)}] {t.title} ({t.question_count} Soal · {t.duration_minutes} mnt)
+                    </option>
+                  ))}
+                </select>
+                <span className="field-hint">
+                  Hanya menampilkan paket dari Bank Tryout & Soal dengan akses Berbayar / Tidak Gratis.
+                </span>
+              </div>
+
               <div className="field">
                 <label className="field-label">Kode Produk Unik</label>
                 <input
                   className="input mono"
-                  placeholder="Contoh: CPNS-30"
+                  placeholder="Contoh: TO-CPNS-01"
                   value={editingProd.product_code}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const up = e.target.value.toUpperCase();
                     setEditingProd({
                       ...editingProd,
-                      product_code: e.target.value.toUpperCase(),
-                    })
-                  }
+                      product_code: up,
+                      lynk_title_keyword: up,
+                    });
+                  }}
                   required
                 />
-              </div>
-
-              <div className="field">
-                <label className="field-label">Kata Kunci Judul di Lynk.id</label>
-                <input
-                  className="input mono"
-                  placeholder="Contoh: CPNS-30"
-                  value={editingProd.lynk_title_keyword}
-                  onChange={(e) =>
-                    setEditingProd({ ...editingProd, lynk_title_keyword: e.target.value })
-                  }
-                />
-              </div>
-
-              <div className="field">
-                <label className="field-label">Cakupan Akses</label>
-                <select
-                  className="select"
-                  value={editingProd.scope}
-                  onChange={(e) => setEditingProd({ ...editingProd, scope: e.target.value })}
-                >
-                  <option value="all">Semua Kategori (All-Access)</option>
-                  {CATEGORIES.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="field">
-                <label className="field-label">Masa Aktif (Hari)</label>
-                <input
-                  type="number"
-                  min="1"
-                  className="input mono"
-                  value={editingProd.duration_days}
-                  onChange={(e) =>
-                    setEditingProd({ ...editingProd, duration_days: e.target.value })
-                  }
-                  required
-                />
+                <span className="field-hint">
+                  Cantumkan kode ini di judul produk Lynk.id (misal: [{editingProd.product_code || 'KODE'}]).
+                </span>
               </div>
 
               <div className="field">
@@ -363,7 +507,7 @@ export default function AdminLynkTab() {
                   type="number"
                   min="0"
                   className="input mono"
-                  placeholder="125000"
+                  placeholder="50000"
                   value={editingProd.strike_price_idr || ''}
                   onChange={(e) =>
                     setEditingProd({ ...editingProd, strike_price_idr: e.target.value })
@@ -371,25 +515,29 @@ export default function AdminLynkTab() {
                 />
               </div>
 
-              <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label className="field-label">Nama Tampilan Paket</label>
+              <div className="field">
+                <label className="field-label">Masa Aktif Akses (Hari)</label>
                 <input
-                  className="input"
-                  placeholder="Contoh: Akses Intensif SKD CPNS — 30 Hari"
-                  value={editingProd.display_name}
+                  type="number"
+                  min="1"
+                  className="input mono"
+                  value={editingProd.duration_days}
                   onChange={(e) =>
-                    setEditingProd({ ...editingProd, display_name: e.target.value })
+                    setEditingProd({ ...editingProd, duration_days: e.target.value })
                   }
                   required
                 />
               </div>
 
               <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label className="field-label">Subjudul Singkat</label>
+                <label className="field-label">Nama Tampilan Produk</label>
                 <input
                   className="input"
-                  value={editingProd.subtitle || ''}
-                  onChange={(e) => setEditingProd({ ...editingProd, subtitle: e.target.value })}
+                  value={editingProd.display_name}
+                  onChange={(e) =>
+                    setEditingProd({ ...editingProd, display_name: e.target.value })
+                  }
+                  required
                 />
               </div>
 
@@ -407,7 +555,7 @@ export default function AdminLynkTab() {
               </div>
 
               <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label className="field-label">Daftar Fitur (Satu baris per fitur)</label>
+                <label className="field-label">Poin Keunggulan Paket (Satu baris per poin)</label>
                 <textarea
                   className="textarea"
                   value={editingProd.featuresText || ''}
@@ -427,7 +575,7 @@ export default function AdminLynkTab() {
                     setEditingProd({ ...editingProd, is_featured: e.target.checked })
                   }
                 />
-                Tandai sebagai Paket Unggulan
+                Sorot sebagai Paket Utama
               </label>
               <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
                 <input
@@ -437,22 +585,27 @@ export default function AdminLynkTab() {
                     setEditingProd({ ...editingProd, is_active: e.target.checked })
                   }
                 />
-                Tampilkan di Katalog
+                Tampilkan di Halaman Pembelian Peserta
               </label>
             </div>
 
             <div>
               <button type="submit" className="btn btn-primary" disabled={savingProd}>
-                <Check size={16} /> {savingProd ? 'Menyimpan...' : 'Simpan Produk'}
+                <Check size={16} /> {savingProd ? 'Menyimpan...' : 'Simpan Produk Tryout'}
               </button>
             </div>
           </motion.form>
         )}
       </AnimatePresence>
 
-      {/* Kartu Produk dengan Input Cepat URL Lynk.id */}
+      {/* Kartu Produk Tryout Berbayar yang Sudah Terhubung */}
       {loading ? (
         <div className="ws-panel">Memuat produk pembayaran...</div>
+      ) : products.length === 0 ? (
+        <div className="ws-panel" style={{ color: 'var(--ink-secondary)', fontSize: '14px' }}>
+          Belum ada produk Lynk.id yang ditambahkan. Pilih salah satu paket tryout berbayar di atas lalu klik{' '}
+          <strong>Jadikan Produk Lynk.id</strong>.
+        </div>
       ) : (
         <div
           style={{
@@ -461,89 +614,131 @@ export default function AdminLynkTab() {
             gap: '16px',
           }}
         >
-          {products.map((prod) => (
-            <article key={prod.product_code} className="ws-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
-                <div>
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
-                    <span className="tag tag-cobalt mono">[{prod.product_code}]</span>
-                    <span className="tag tag-neutral">{scopeLabel(prod.scope)}</span>
-                    <span className="tag tag-neutral mono">{prod.duration_days} Hari</span>
+          {products.map((prod) => {
+            const linkedTryout =
+              tryouts.find((t) => t.id === prod.tryout_id) || prod.tryouts || null;
+            const becameFree = Boolean(linkedTryout?.is_free);
+            const isDraft = linkedTryout ? !linkedTryout.is_published : false;
+
+            return (
+              <article
+                key={prod.product_code}
+                className="ws-panel"
+                style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}
+              >
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
+                  <div>
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                      <span className="tag tag-cobalt mono">[{prod.product_code}]</span>
+                      {linkedTryout && (
+                        <span className="tag tag-neutral">{categoryLabel(linkedTryout.category)}</span>
+                      )}
+                      <span className="tag tag-neutral mono">{prod.duration_days} Hari</span>
+                      {prod.is_featured && <span className="tag tag-accent">Utama</span>}
+                    </div>
+                    <h3 style={{ fontSize: '17px', fontWeight: 800 }}>{prod.display_name}</h3>
+                    {linkedTryout && (
+                      <p style={{ fontSize: '12.5px', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                        Paket Bank Soal: <strong>{linkedTryout.title}</strong> ({linkedTryout.question_count ?? '-'} soal)
+                      </p>
+                    )}
+                    <strong className="mono" style={{ fontSize: '16px', color: 'var(--accent)', display: 'block', marginTop: '4px' }}>
+                      {rupiah(prod.price_idr)}
+                    </strong>
                   </div>
-                  <h3 style={{ fontSize: '17px', fontWeight: 800 }}>{prod.display_name}</h3>
-                  <strong className="mono" style={{ fontSize: '15px', color: 'var(--accent)' }}>
-                    {rupiah(prod.price_idr)}
-                  </strong>
-                </div>
 
-                <div style={{ display: 'flex', gap: '6px' }}>
-                  <button
-                    type="button"
-                    className="btn btn-subtle btn-sm"
-                    aria-label="Edit detail produk"
-                    onClick={() =>
-                      setEditingProd({
-                        ...prod,
-                        featuresText: Array.isArray(prod.features)
-                          ? prod.features.join('\n')
-                          : '',
-                      })
-                    }
-                  >
-                    <Edit3 size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-danger btn-sm"
-                    aria-label="Hapus produk"
-                    onClick={() => handleDeleteProd(prod)}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-              </div>
-
-              <div className="field">
-                <label className="field-label" style={{ fontSize: '12px' }}>
-                  Link Checkout Lynk.id (sertakan <code className="mono">{prod.lynk_title_keyword || prod.product_code}</code> di judul Lynk.id)
-                </label>
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                  <input
-                    type="url"
-                    className="input"
-                    style={{ flex: 1, minWidth: '180px', minHeight: '38px', fontSize: '13px' }}
-                    placeholder="https://lynk.id/username/produk..."
-                    value={urlDrafts[prod.product_code] ?? ''}
-                    onChange={(e) =>
-                      setUrlDrafts((prev) => ({
-                        ...prev,
-                        [prod.product_code]: e.target.value,
-                      }))
-                    }
-                  />
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    disabled={savingUrlId === prod.product_code}
-                    onClick={() => handleQuickSaveUrl(prod)}
-                  >
-                    {savingUrlId === prod.product_code ? '...' : 'Simpan Link'}
-                  </button>
-                  {prod.checkout_url && (
-                    <a
-                      href={prod.checkout_url}
-                      target="_blank"
-                      rel="noopener noreferrer"
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <button
+                      type="button"
                       className="btn btn-subtle btn-sm"
-                      title="Buka link checkout"
+                      aria-label="Edit detail produk"
+                      onClick={() =>
+                        setEditingProd({
+                          ...prod,
+                          featuresText: Array.isArray(prod.features)
+                            ? prod.features.join('\n')
+                            : '',
+                        })
+                      }
                     >
-                      <ExternalLink size={14} />
-                    </a>
-                  )}
+                      <Edit3 size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      aria-label="Hapus produk"
+                      onClick={() => handleDeleteProd(prod)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
-              </div>
-            </article>
-          ))}
+
+                {(becameFree || isDraft) && (
+                  <div
+                    style={{
+                      padding: '8px 10px',
+                      borderRadius: 'var(--radius-xs)',
+                      background: 'var(--amber-soft)',
+                      color: 'var(--amber)',
+                      fontSize: '12.5px',
+                      fontWeight: 600,
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                    }}
+                  >
+                    <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+                    <span>
+                      {becameFree
+                        ? 'Paket ini sedang disetel Gratis di Bank Soal (otomatis disembunyikan dari halaman beli).'
+                        : 'Paket ini masih berstatus Draf di Bank Soal (terbitkan agar tampil ke peserta).'}
+                    </span>
+                  </div>
+                )}
+
+                <div className="field">
+                  <label className="field-label" style={{ fontSize: '12px' }}>
+                    Link Checkout Lynk.id (sertakan <code className="mono">[{prod.product_code}]</code> di judul produk Lynk.id)
+                  </label>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <input
+                      type="url"
+                      className="input"
+                      style={{ flex: 1, minWidth: '180px', minHeight: '38px', fontSize: '13px' }}
+                      placeholder="https://lynk.id/username/produk..."
+                      value={urlDrafts[prod.product_code] ?? ''}
+                      onChange={(e) =>
+                        setUrlDrafts((prev) => ({
+                          ...prev,
+                          [prod.product_code]: e.target.value,
+                        }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      disabled={savingUrlId === prod.product_code}
+                      onClick={() => handleQuickSaveUrl(prod)}
+                    >
+                      {savingUrlId === prod.product_code ? '...' : 'Simpan Link'}
+                    </button>
+                    {prod.checkout_url && (
+                      <a
+                        href={prod.checkout_url}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="btn btn-subtle btn-sm"
+                        title="Buka link checkout"
+                      >
+                        <ExternalLink size={14} />
+                      </a>
+                    )}
+                  </div>
+                </div>
+              </article>
+            );
+          })}
         </div>
       )}
 
@@ -555,7 +750,7 @@ export default function AdminLynkTab() {
             Setiap pembayaran lunas dari Lynk.id tercatat otomatis di sini. Jika pembeli salah mengetik email, klik Perbaiki Email.
           </p>
         </div>
-        <button type="button" className="btn btn-subtle btn-sm" onClick={loadAll}>
+        <button type="button" className="btn btn-subtle btn-sm" onClick={() => loadAll()}>
           <RefreshCw size={14} /> Segarkan Transaksi
         </button>
       </div>
@@ -572,7 +767,7 @@ export default function AdminLynkTab() {
                 <tr>
                   <th>Ref ID & Waktu</th>
                   <th>Pembeli & Email Akun</th>
-                  <th>Produk Dibeli</th>
+                  <th>Paket Tryout Dibeli</th>
                   <th>Nominal</th>
                   <th>Status Aktivasi</th>
                   <th>Bantuan</th>
@@ -603,7 +798,7 @@ export default function AdminLynkTab() {
                     <td>
                       <strong style={{ display: 'block', fontSize: '13.5px' }}>{ord.item_title}</strong>
                       <span className="tag tag-neutral mono" style={{ fontSize: '11px' }}>
-                        {scopeLabel(ord.scope)} · {ord.duration_days}h
+                        {scopeLabel(ord.scope, tryouts)} · {ord.duration_days}h
                       </span>
                     </td>
                     <td className="mono" style={{ fontWeight: 700 }}>
@@ -688,7 +883,7 @@ export default function AdminLynkTab() {
                 </div>
 
                 <div className="adm-m-meta">
-                  <span>{ord.item_title}</span>
+                  <span>{scopeLabel(ord.scope, tryouts)}</span>
                   <span>•</span>
                   <strong className="mono">{rupiah(ord.amount_paid)}</strong>
                   <span>•</span>

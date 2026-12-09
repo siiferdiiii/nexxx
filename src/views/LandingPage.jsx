@@ -205,13 +205,15 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
 
   // Catalog filter & live payment products
   const [catFilter, setCatFilter] = useState('semua');
-  const [products, setProducts] = useState(DEFAULT_PAYMENT_PRODUCTS);
+  const [products, setProducts] = useState(() =>
+    isSupabaseConfigured ? [] : DEFAULT_PAYMENT_PRODUCTS
+  );
   const [checkoutProd, setCheckoutProd] = useState(null);
 
   useEffect(() => {
     fetchPaymentProducts()
       .then((list) => {
-        if (Array.isArray(list) && list.length > 0) setProducts(list);
+        if (Array.isArray(list)) setProducts(list);
       })
       .catch(() => {});
   }, []);
@@ -225,7 +227,9 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
 
   const filteredPackages = useMemo(() => {
     if (catFilter === 'semua') return products;
-    return products.filter((p) => p.scope === catFilter);
+    return products.filter(
+      (p) => (p.tryouts?.category || p.category) === catFilter
+    );
   }, [catFilter, products]);
 
   useLayoutEffect(() => {
@@ -303,17 +307,19 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
       });
 
       // Staggered reveal for package cards & workflow cards
-      gsap.from('.js-pkg-card', {
-        y: 30,
-        opacity: 0,
-        duration: 0.65,
-        stagger: 0.1,
-        ease: 'power2.out',
-        scrollTrigger: {
-          trigger: '.ed-packages-grid',
-          start: 'top 84%',
-        },
-      });
+      if (gsap.utils.toArray('.js-pkg-card').length > 0) {
+        gsap.from('.js-pkg-card', {
+          y: 30,
+          opacity: 0,
+          duration: 0.65,
+          stagger: 0.1,
+          ease: 'power2.out',
+          scrollTrigger: {
+            trigger: '.ed-packages-grid',
+            start: 'top 84%',
+          },
+        });
+      }
 
       gsap.from('.js-flow-card', {
         y: 26,
@@ -330,6 +336,10 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
 
     return () => ctx.revert();
   }, []);
+
+  useEffect(() => {
+    ScrollTrigger.refresh();
+  }, [filteredPackages.length]);
 
   const navGo = (hash) => {
     setMobileNavOpen(false);
@@ -929,7 +939,8 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                   { id: 'semua', label: 'Semua Paket' },
                   { id: 'cpns', label: 'SKD CPNS' },
                   { id: 'utbk', label: 'UTBK-SNBT' },
-                  { id: 'all', label: 'Bundel Penuh' },
+                  { id: 'kedinasan', label: 'Kedinasan' },
+                  { id: 'sekolah', label: 'Mandiri' },
                 ].map((f) => (
                   <button
                     key={f.id}
@@ -943,76 +954,95 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
               </div>
             </div>
 
-            <div className="ed-packages-grid">
-              {filteredPackages.map((prod) => {
-                const hasLynkUrl = Boolean((prod.checkout_url || '').trim());
-                const waOrderUrl = buildWaUrl(
-                  `Halo Admin Nexora, saya ingin membeli paket "${prod.display_name}" (${prod.duration_days} hari, ${rupiah(prod.price_idr)}).`
-                );
-                const featList = Array.isArray(prod.features) ? prod.features : [];
+            {filteredPackages.length === 0 ? (
+              <div
+                className="ws-panel"
+                style={{
+                  padding: '28px 24px',
+                  marginBottom: '22px',
+                  textAlign: 'center',
+                  color: 'var(--ink-secondary)',
+                }}
+              >
+                <strong style={{ display: 'block', fontSize: '17px', color: 'var(--ink-primary)', marginBottom: '4px' }}>
+                  Daftar paket tryout sedang disiapkan
+                </strong>
+                <span>
+                  Daftar atau masuk ke akun peserta untuk melihat paket simulasi terbaru di Katalog Tryout.
+                </span>
+              </div>
+            ) : (
+              <div className="ed-packages-grid">
+                {filteredPackages.map((prod) => {
+                  const hasLynkUrl = Boolean((prod.checkout_url || '').trim());
+                  const waOrderUrl = buildWaUrl(
+                    `Halo Admin Nexora, saya ingin membeli paket "${prod.display_name}" (${prod.duration_days} hari, ${rupiah(prod.price_idr)}).`
+                  );
+                  const featList = Array.isArray(prod.features) ? prod.features : [];
 
-                return (
-                  <article
-                    key={prod.product_code}
-                    className={`ed-pkg-card js-pkg-card ${prod.is_featured ? 'is-featured' : ''}`}
-                  >
-                    <div className="ed-pkg-banner">
-                      <div>
-                        <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 700 }}>
-                          KODE PAKET · {prod.product_code} · {prod.duration_days} HARI
-                        </span>
-                        <h3 style={{ fontSize: '19.5px', fontWeight: 800, marginTop: '4px' }}>
-                          {prod.display_name}
-                        </h3>
-                        {prod.subtitle && (
-                          <p style={{ fontSize: '13px', color: 'var(--ink-secondary)', marginTop: '4px' }}>
-                            {prod.subtitle}
-                          </p>
+                  return (
+                    <article
+                      key={prod.product_code}
+                      className={`ed-pkg-card js-pkg-card ${prod.is_featured ? 'is-featured' : ''}`}
+                    >
+                      <div className="ed-pkg-banner">
+                        <div>
+                          <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 700 }}>
+                            KODE PAKET · {prod.product_code} · {prod.duration_days} HARI
+                          </span>
+                          <h3 style={{ fontSize: '19.5px', fontWeight: 800, marginTop: '4px' }}>
+                            {prod.display_name}
+                          </h3>
+                          {prod.subtitle && (
+                            <p style={{ fontSize: '13px', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                              {prod.subtitle}
+                            </p>
+                          )}
+                        </div>
+                        {prod.is_featured && <span className="tag tag-accent">Utama</span>}
+                      </div>
+
+                      <div className="ed-pkg-body">
+                        <div className="ed-pkg-price">
+                          <strong>{rupiah(prod.price_idr)}</strong>
+                          {prod.strike_price_idr && <s>{rupiah(prod.strike_price_idr)}</s>}
+                        </div>
+
+                        <ul className="ed-pkg-features">
+                          {featList.map((feat) => (
+                            <li key={feat}>
+                              <Check size={16} style={{ color: 'var(--emerald)', flexShrink: 0, marginTop: '3px' }} />
+                              <span>{feat}</span>
+                            </li>
+                          ))}
+                        </ul>
+
+                        {hasLynkUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setCheckoutProd(prod)}
+                            className={`btn ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
+                            style={{ width: '100%', marginTop: '8px' }}
+                          >
+                            Beli Otomatis (QRIS / VA) <ArrowUpRight size={15} />
+                          </button>
+                        ) : (
+                          <a
+                            href={waOrderUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className={`btn ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
+                            style={{ width: '100%', marginTop: '8px' }}
+                          >
+                            Pesan Paket via WhatsApp <ArrowUpRight size={15} />
+                          </a>
                         )}
                       </div>
-                      {prod.is_featured && <span className="tag tag-accent">Utama</span>}
-                    </div>
-
-                    <div className="ed-pkg-body">
-                      <div className="ed-pkg-price">
-                        <strong>{rupiah(prod.price_idr)}</strong>
-                        {prod.strike_price_idr && <s>{rupiah(prod.strike_price_idr)}</s>}
-                      </div>
-
-                      <ul className="ed-pkg-features">
-                        {featList.map((feat) => (
-                          <li key={feat}>
-                            <Check size={16} style={{ color: 'var(--emerald)', flexShrink: 0, marginTop: '3px' }} />
-                            <span>{feat}</span>
-                          </li>
-                        ))}
-                      </ul>
-
-                      {hasLynkUrl ? (
-                        <button
-                          type="button"
-                          onClick={() => setCheckoutProd(prod)}
-                          className={`btn ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
-                          style={{ width: '100%', marginTop: '8px' }}
-                        >
-                          Beli Otomatis (QRIS / VA) <ArrowUpRight size={15} />
-                        </button>
-                      ) : (
-                        <a
-                          href={waOrderUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className={`btn ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
-                          style={{ width: '100%', marginTop: '8px' }}
-                        >
-                          Pesan Paket via WhatsApp <ArrowUpRight size={15} />
-                        </a>
-                      )}
-                    </div>
-                  </article>
-                );
-              })}
-            </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="ed-free-callout">
               <div>

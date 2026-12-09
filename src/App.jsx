@@ -22,7 +22,6 @@ import {
   fetchPaymentProducts,
   claimPendingOrders,
 } from './lib/api.js';
-import { DEFAULT_PAYMENT_PRODUCTS } from './lib/demoSeed.js';
 import { DEFAULT_PASSING_GRADES } from './lib/scoring.js';
 
 const SCREEN_STORAGE_KEY = 'nxr_v2_screen';
@@ -71,7 +70,7 @@ function AppShell() {
   const [entitlements, setEntitlements] = useState([]);
   const [attempts, setAttempts] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
-  const [paymentProducts, setPaymentProducts] = useState(DEFAULT_PAYMENT_PRODUCTS);
+  const [paymentProducts, setPaymentProducts] = useState([]);
   const [openAttempt, setOpenAttempt] = useState(null);
   const [workspaceReady, setWorkspaceReady] = useState(false);
 

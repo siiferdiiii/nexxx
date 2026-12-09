@@ -315,16 +315,18 @@ export async function fetchPassingGrades() {
 // ============================================================================
 // STUDENT CATALOG, ATTEMPTS & VOUCHERS
 // ============================================================================
-function isTryoutUnlockedDemo(store, userId, tryout) {
+function isTryoutUnlockedDemo(store, userId, tryout, { allowStaffBypass = false } = {}) {
   if (tryout.is_free) return true;
-  const user = store.profiles.find((p) => p.id === userId);
-  if (user && (user.role === 'admin' || user.role === 'coadmin')) return true;
+  if (allowStaffBypass) {
+    const user = store.profiles.find((p) => p.id === userId);
+    if (user && (user.role === 'admin' || user.role === 'coadmin')) return true;
+  }
   const now = Date.now();
   return store.entitlements.some(
     (e) =>
       e.user_id === userId &&
       new Date(e.expires_at).getTime() > now &&
-      (e.scope === 'all' || e.scope === tryout.category)
+      (e.scope === `tryout:${tryout.id}` || e.scope === 'all' || e.scope === tryout.category)
   );
 }
 
@@ -608,8 +610,8 @@ export async function loadExamSession({ userId, tryoutId, reviewAttemptId = null
       };
     }
 
-    if (!isTryoutUnlockedDemo(store, userId, tryout)) {
-      throw new Error('Paket ini terkunci. Silakan tukarkan kode voucher terlebih dahulu.');
+    if (!isTryoutUnlockedDemo(store, userId, tryout, { allowStaffBypass: true })) {
+      throw new Error('Paket ini terkunci. Silakan beli paket atau tukarkan kode voucher terlebih dahulu.');
     }
 
     const now = Date.now();
@@ -1213,13 +1215,30 @@ export async function adminFetchStudents(query = '') {
 export async function fetchPaymentProducts({ includeInactive = false } = {}) {
   if (isDemoModeActive()) {
     const store = readDemoStore();
-    const list = store.paymentProducts || DEFAULT_PAYMENT_PRODUCTS;
-    return includeInactive ? list : list.filter((p) => p.is_active !== false);
+    const list = (store.paymentProducts || DEFAULT_PAYMENT_PRODUCTS)
+      .filter((p) => Boolean(p.tryout_id))
+      .map((p) => ({
+        ...p,
+        tryouts: store.tryouts.find((t) => t.id === p.tryout_id) || null,
+      }))
+      .filter((p) => Boolean(p.tryouts));
+
+    return includeInactive
+      ? list
+      : list.filter(
+          (p) =>
+            p.is_active !== false &&
+            p.tryouts.is_free === false &&
+            p.tryouts.is_published === true
+        );
   }
 
   let query = supabase
     .from('payment_products')
-    .select('*')
+    .select(
+      '*, tryouts(id, title, subtitle, category, scoring_mode, difficulty, duration_minutes, is_free, is_published)'
+    )
+    .not('tryout_id', 'is', null)
     .order('sort_order', { ascending: true })
     .order('product_code', { ascending: true });
 
@@ -1228,14 +1247,22 @@ export async function fetchPaymentProducts({ includeInactive = false } = {}) {
   }
 
   const { data, error } = await query;
-  // Fallback ramah jika patch 003 belum dijalankan di Supabase
   if (error) {
-    if (/payment_products|does not exist|schema cache/i.test(error.message)) {
-      return DEFAULT_PAYMENT_PRODUCTS;
+    if (/payment_products|tryout_id|relationship|does not exist|schema cache/i.test(error.message)) {
+      return [];
     }
     throw new Error(error.message);
   }
-  return data && data.length > 0 ? data : DEFAULT_PAYMENT_PRODUCTS;
+
+  const rows = (data || []).filter((p) => Boolean(p.tryout_id) && Boolean(p.tryouts));
+  if (includeInactive) return rows;
+
+  return rows.filter(
+    (p) =>
+      p.is_active !== false &&
+      p.tryouts.is_free === false &&
+      p.tryouts.is_published === true
+  );
 }
 
 export async function claimPendingOrders() {
@@ -1250,19 +1277,31 @@ export async function claimPendingOrders() {
 }
 
 export async function adminSavePaymentProduct(payload) {
+  const tryoutId = String(payload.tryout_id || '').trim();
+  if (!tryoutId) {
+    throw new Error('Pilih paket tryout berbayar dari Bank Tryout & Soal terlebih dahulu.');
+  }
+
+  const cleanCode = String(payload.product_code || '')
+    .trim()
+    .toUpperCase();
+  const cleanName = String(payload.display_name || '').trim();
+
+  if (!cleanCode || !cleanName) {
+    throw new Error('Kode produk dan nama tampilan wajib diisi.');
+  }
+
   const clean = {
-    product_code: String(payload.product_code || '')
-      .trim()
-      .toUpperCase(),
-    display_name: String(payload.display_name || '').trim(),
+    tryout_id: tryoutId,
+    product_code: cleanCode,
+    display_name: cleanName,
     subtitle: String(payload.subtitle || '').trim(),
-    scope: payload.scope || 'cpns',
+    scope: `tryout:${tryoutId}`,
     duration_days: Math.max(Number(payload.duration_days) || 30, 1),
     price_idr: Math.max(Number(payload.price_idr) || 0, 0),
     strike_price_idr: payload.strike_price_idr ? Number(payload.strike_price_idr) : null,
     lynk_title_keyword:
-      String(payload.lynk_title_keyword || '').trim() ||
-      String(payload.product_code || '').trim().toUpperCase(),
+      String(payload.lynk_title_keyword || '').trim().toUpperCase() || cleanCode,
     checkout_url: String(payload.checkout_url || '').trim(),
     features: Array.isArray(payload.features)
       ? payload.features.map((f) => String(f).trim()).filter(Boolean)
@@ -1272,15 +1311,16 @@ export async function adminSavePaymentProduct(payload) {
     sort_order: Number(payload.sort_order) || 1,
   };
 
-  if (!clean.product_code || !clean.display_name) {
-    throw new Error('Kode produk dan nama tampilan wajib diisi.');
-  }
-
   if (isDemoModeActive()) {
     const store = readDemoStore();
+    const targetTryout = store.tryouts.find((t) => t.id === tryoutId);
+    if (!targetTryout) throw new Error('Paket tryout tidak ditemukan di Bank Tryout & Soal.');
+    if (targetTryout.is_free) {
+      throw new Error('Paket tryout tersebut berstatus Gratis. Ubah ke Berbayar/Voucher lebih dulu.');
+    }
     if (!store.paymentProducts) store.paymentProducts = [...DEFAULT_PAYMENT_PRODUCTS];
     const idx = store.paymentProducts.findIndex(
-      (p) => p.id === payload.id || p.product_code === clean.product_code
+      (p) => p.id === payload.id || p.tryout_id === tryoutId || p.product_code === clean.product_code
     );
     if (idx >= 0) {
       store.paymentProducts[idx] = { ...store.paymentProducts[idx], ...clean };
@@ -1301,15 +1341,17 @@ export async function adminSavePaymentProduct(payload) {
         ...clean,
         updated_at: new Date().toISOString(),
       },
-      { onConflict: 'product_code' }
+      { onConflict: 'tryout_id' }
     )
-    .select('*')
+    .select(
+      '*, tryouts(id, title, subtitle, category, scoring_mode, difficulty, duration_minutes, is_free, is_published)'
+    )
     .single();
 
   if (error) {
-    if (/payment_products|does not exist|schema cache/i.test(error.message)) {
+    if (/payment_products|tryout_id|scope_check|does not exist|schema cache/i.test(error.message)) {
       throw new Error(
-        'Tabel payment_products belum aktif. Jalankan file 003_lynk_payments.sql di Supabase SQL Editor terlebih dahulu.'
+        'Skema produk tryout belum diperbarui. Jalankan file 004_tryout_linked_payments.sql di Supabase SQL Editor terlebih dahulu.'
       );
     }
     throw new Error(error.message);

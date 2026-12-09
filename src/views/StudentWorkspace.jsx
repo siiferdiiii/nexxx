@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   LayoutDashboard,
@@ -149,30 +149,54 @@ export default function StudentWorkspace({
   const activeFormationRule =
     passingGrades?.[profile?.formation_type || 'umum'] || passingGrades?.umum;
 
+  // Status akses peserta sebenarnya (tanpa bypass admin, agar tampilan katalog 100% akurat!)
+  const isUnlockedForStudent = useCallback(
+    (t) => {
+      if (!t) return false;
+      if (t.is_free) return true;
+      return entitlements.some(
+        (e) =>
+          e.scope === `tryout:${t.id}` ||
+          e.scope === 'all' ||
+          e.scope === t.category
+      );
+    },
+    [entitlements]
+  );
+
   // Recommended next tryout
   const recommendedTryout = useMemo(() => {
     if (openAttempt) {
       return catalog.find((t) => t.id === openAttempt.tryout_id) || catalog[0] || null;
     }
     const preferred = catalog.find(
-      (t) => t.unlocked && t.attempt_count === 0 && t.category === (profile?.target_exam || 'cpns')
+      (t) =>
+        isUnlockedForStudent(t) &&
+        t.attempt_count === 0 &&
+        t.category === (profile?.target_exam || 'cpns')
     );
     if (preferred) return preferred;
-    return catalog.find((t) => t.unlocked && t.attempt_count === 0) || catalog[0] || null;
-  }, [catalog, openAttempt, profile]);
+    return (
+      catalog.find((t) => isUnlockedForStudent(t) && t.attempt_count === 0) ||
+      catalog[0] ||
+      null
+    );
+  }, [catalog, openAttempt, profile, isUnlockedForStudent]);
 
   // Filtered catalog
   const filteredCatalog = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
     return catalog.filter((t) => {
+      const unlockedReal = isUnlockedForStudent(t);
       if (catFilter !== 'semua' && t.category !== catFilter) return false;
       if (accessFilter === 'gratis' && !t.is_free) return false;
-      if (accessFilter === 'terbuka' && !t.unlocked) return false;
+      if (accessFilter === 'terbuka' && !unlockedReal) return false;
+      if (accessFilter === 'berbayar' && t.is_free) return false;
       if (accessFilter === 'selesai' && t.attempt_count === 0) return false;
       if (q && !(t.title + ' ' + (t.subtitle || '')).toLowerCase().includes(q)) return false;
       return true;
     });
-  }, [catalog, catFilter, accessFilter, searchQ]);
+  }, [catalog, catFilter, accessFilter, searchQ, isUnlockedForStudent]);
 
   // Filtered leaderboard
   const shownLeaderboard = useMemo(() => {
@@ -185,9 +209,14 @@ export default function StudentWorkspace({
     return idx >= 0 ? idx + 1 : null;
   }, [shownLeaderboard, session]);
 
-  const handleLaunchTryout = (tryout) => {
-    if (!tryout.unlocked) {
-      notify.info('Paket ini memerlukan akses aktif. Tukarkan kode voucher di sini.');
+  const handleLaunchTryout = (tryout, { forceStaffPreview = false } = {}) => {
+    if (!isUnlockedForStudent(tryout) && !(forceStaffPreview && isStaff)) {
+      const linkedProd = paymentProducts.find((p) => p.tryout_id === tryout.id);
+      if (linkedProd && (linkedProd.checkout_url || '').trim()) {
+        setCheckoutProd(linkedProd);
+        return;
+      }
+      notify.info('Paket ini berbayar. Pilih paket atau tukarkan kode voucher untuk membuka akses.');
       setTab('voucher');
       return;
     }
@@ -204,7 +233,7 @@ export default function StudentWorkspace({
         notify.error(res.message || 'Kode voucher tidak valid.');
       } else {
         notify.success(
-          `Voucher aktif! Akses ${scopeLabel(res.scope)} berlaku sampai ${formatDate(res.expires_at)}.`
+          `Voucher aktif! Akses ${scopeLabel(res.scope, catalog)} berlaku sampai ${formatDate(res.expires_at)}.`
         );
         setVoucherCode('');
         await onRefreshAll();
@@ -572,9 +601,9 @@ export default function StudentWorkspace({
                         <Play size={16} fill="currentColor" />
                         {openAttempt
                           ? 'Lanjutkan Ujian'
-                          : recommendedTryout.unlocked
+                          : isUnlockedForStudent(recommendedTryout)
                           ? 'Mulai Simulasi'
-                          : 'Buka dengan Voucher'}
+                          : 'Beli / Buka Paket'}
                       </button>
                       <button
                         type="button"
@@ -615,15 +644,13 @@ export default function StudentWorkspace({
                     <span className="ws-metric-label">Status Akses Paket</span>
                     <strong className="ws-metric-val" style={{ fontSize: '22px', fontFamily: 'var(--font-sans)' }}>
                       {entitlements.length > 0
-                        ? `${entitlements.length} Voucher Aktif`
-                        : isStaff
-                        ? 'Akses Penuh Staf'
-                        : 'Paket Gratis'}
+                        ? `${entitlements.length} Paket Aktif`
+                        : `${catalog.filter((t) => isUnlockedForStudent(t)).length} Paket Terbuka`}
                     </strong>
                     <span style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>
                       {entitlements.length > 0
-                        ? `${scopeLabel(entitlements[0].scope)} (${daysLeft(entitlements[0].expires_at)} hari lagi)`
-                        : `${catalog.filter((t) => t.unlocked).length} dari ${catalog.length} paket terbuka`}
+                        ? `${scopeLabel(entitlements[0].scope, catalog)} (${daysLeft(entitlements[0].expires_at)} hari lagi)`
+                        : `${catalog.filter((t) => t.is_free).length} gratis · ${catalog.filter((t) => !t.is_free).length} paket berbayar`}
                     </span>
                   </div>
                 </section>
@@ -801,6 +828,7 @@ export default function StudentWorkspace({
                     >
                       <option value="semua">Semua Status</option>
                       <option value="terbuka">Sudah Terbuka</option>
+                      <option value="berbayar">Paket Berbayar</option>
                       <option value="gratis">Paket Gratis</option>
                       <option value="selesai">Pernah Dikerjakan</option>
                     </select>
@@ -830,11 +858,14 @@ export default function StudentWorkspace({
                   <div className="ws-tryout-grid">
                     {filteredCatalog.map((t) => {
                       const isRunning = openAttempt?.tryout_id === t.id;
+                      const unlockedReal = isUnlockedForStudent(t);
+                      const linkedProd = paymentProducts.find((p) => p.tryout_id === t.id);
+
                       return (
                         <article key={t.id} className="ws-tryout-card">
                           <div className="ws-tryout-meta">
                             <span className="tag tag-cobalt mono">{categoryLabel(t.category)}</span>
-                            <div style={{ display: 'flex', gap: '6px' }}>
+                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
                               <span
                                 className={`tag ${
                                   t.difficulty === 'Sulit'
@@ -848,11 +879,14 @@ export default function StudentWorkspace({
                               </span>
                               {t.is_free ? (
                                 <span className="tag tag-emerald">Gratis</span>
-                              ) : t.unlocked ? (
-                                <span className="tag tag-neutral">Terbuka</span>
+                              ) : unlockedReal ? (
+                                <span className="tag tag-emerald">Aktif</span>
                               ) : (
-                                <span className="tag tag-neutral">
-                                  <Lock size={11} /> Voucher
+                                <span className="tag tag-amber">
+                                  <Lock size={11} />{' '}
+                                  {linkedProd
+                                    ? `Rp ${Number(linkedProd.price_idr || 0).toLocaleString('id-ID')}`
+                                    : 'Berbayar'}
                                 </span>
                               )}
                             </div>
@@ -891,7 +925,8 @@ export default function StudentWorkspace({
                               display: 'flex',
                               alignItems: 'center',
                               justifyContent: 'space-between',
-                              gap: '10px',
+                              gap: '8px',
+                              flexWrap: 'wrap',
                             }}
                           >
                             {t.best_score != null ? (
@@ -900,39 +935,52 @@ export default function StudentWorkspace({
                               </span>
                             ) : (
                               <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
-                                Belum dikerjakan
+                                {unlockedReal ? 'Belum dikerjakan' : 'Terkunci · Akses Berbayar'}
                               </span>
                             )}
 
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${
-                                isRunning
-                                  ? 'btn-accent'
-                                  : t.unlocked
-                                  ? 'btn-primary'
-                                  : 'btn-outline'
-                              }`}
-                              onClick={() => handleLaunchTryout(t)}
-                            >
-                              {isRunning ? (
-                                <>
-                                  <Clock size={14} /> Lanjutkan
-                                </>
-                              ) : !t.unlocked ? (
-                                <>
-                                  <Lock size={14} /> Buka Akses
-                                </>
-                              ) : t.attempt_count > 0 ? (
-                                <>
-                                  <RotateCcw size={14} /> Ulangi
-                                </>
-                              ) : (
-                                <>
-                                  <Play size={13} fill="currentColor" /> Mulai
-                                </>
+                            <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
+                              {!unlockedReal && isStaff && !isRunning && (
+                                <button
+                                  type="button"
+                                  className="btn btn-subtle btn-sm"
+                                  title="Pratinjau ruang ujian khusus Admin"
+                                  onClick={() => handleLaunchTryout(t, { forceStaffPreview: true })}
+                                >
+                                  Uji Soal
+                                </button>
                               )}
-                            </button>
+
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${
+                                  isRunning
+                                    ? 'btn-accent'
+                                    : unlockedReal
+                                    ? 'btn-primary'
+                                    : 'btn-outline'
+                                }`}
+                                onClick={() => handleLaunchTryout(t)}
+                              >
+                                {isRunning ? (
+                                  <>
+                                    <Clock size={14} /> Lanjutkan
+                                  </>
+                                ) : !unlockedReal ? (
+                                  <>
+                                    <Lock size={14} /> {linkedProd ? 'Beli Paket' : 'Buka Akses'}
+                                  </>
+                                ) : t.attempt_count > 0 ? (
+                                  <>
+                                    <RotateCcw size={14} /> Ulangi
+                                  </>
+                                ) : (
+                                  <>
+                                    <Play size={13} fill="currentColor" /> Mulai
+                                  </>
+                                )}
+                              </button>
+                            </div>
                           </div>
                         </article>
                       );
@@ -1323,69 +1371,118 @@ export default function StudentWorkspace({
                     </button>
                   </div>
 
-                  <div
-                    style={{
-                      display: 'grid',
-                      gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 240px), 1fr))',
-                      gap: '14px',
-                    }}
-                  >
-                    {paymentProducts.map((prod) => {
-                      const hasUrl = Boolean((prod.checkout_url || '').trim());
-                      const rupiahVal = 'Rp ' + Number(prod.price_idr || 0).toLocaleString('id-ID');
-                      return (
-                        <article
-                          key={prod.product_code}
-                          style={{
-                            padding: '16px',
-                            borderRadius: 'var(--radius-md)',
-                            border: prod.is_featured
-                              ? '1.5px solid var(--line-strong)'
-                              : '1px solid var(--line)',
-                            background: 'var(--bg-paper)',
-                            display: 'flex',
-                            flexDirection: 'column',
-                            gap: '10px',
-                          }}
-                        >
-                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px' }}>
-                            <span className="tag tag-cobalt mono">{prod.duration_days} Hari</span>
-                            {prod.is_featured && <span className="tag tag-accent">Utama</span>}
-                          </div>
-                          <div>
-                            <strong style={{ fontSize: '15.5px', display: 'block', lineHeight: 1.3 }}>
-                              {prod.display_name}
-                            </strong>
-                            <strong className="mono" style={{ fontSize: '20px', display: 'block', marginTop: '6px' }}>
-                              {rupiahVal}
-                            </strong>
-                          </div>
-                          {hasUrl ? (
-                            <button
-                              type="button"
-                              className={`btn btn-sm ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
-                              style={{ marginTop: 'auto', width: '100%' }}
-                              onClick={() => setCheckoutProd(prod)}
-                            >
-                              Beli Otomatis <ArrowUpRight size={14} />
-                            </button>
-                          ) : (
-                            <a
-                              href={buildWaUrl(
-                                `Halo Admin Nexora, saya mau beli paket "${prod.display_name}" (${rupiahVal}). Email akun saya: ${session?.user?.email}`
+                  {paymentProducts.length === 0 ? (
+                    <div
+                      style={{
+                        padding: '16px',
+                        borderRadius: 'var(--radius-sm)',
+                        background: 'var(--bg-subtle)',
+                        color: 'var(--ink-secondary)',
+                        fontSize: '14px',
+                      }}
+                    >
+                      Belum ada paket tryout berbayar yang dijual secara otomatis saat ini. Kamu tetap bisa menukarkan kode voucher manual di bawah atau mengerjakan paket gratis di Katalog Tryout.
+                    </div>
+                  ) : (
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))',
+                        gap: '14px',
+                      }}
+                    >
+                      {paymentProducts.map((prod) => {
+                        const hasUrl = Boolean((prod.checkout_url || '').trim());
+                        const rupiahVal = 'Rp ' + Number(prod.price_idr || 0).toLocaleString('id-ID');
+                        const matchedTryout = catalog.find((t) => t.id === prod.tryout_id);
+                        const alreadyActive = matchedTryout
+                          ? isUnlockedForStudent(matchedTryout)
+                          : entitlements.some(
+                              (e) =>
+                                e.scope === `tryout:${prod.tryout_id}` ||
+                                e.scope === 'all' ||
+                                (prod.tryouts?.category && e.scope === prod.tryouts.category)
+                            );
+
+                        return (
+                          <article
+                            key={prod.product_code}
+                            style={{
+                              padding: '16px',
+                              borderRadius: 'var(--radius-md)',
+                              border: prod.is_featured
+                                ? '1.5px solid var(--line-strong)'
+                                : '1px solid var(--line)',
+                              background: 'var(--bg-paper)',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '10px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
+                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                {prod.tryouts?.category && (
+                                  <span className="tag tag-cobalt mono">
+                                    {categoryLabel(prod.tryouts.category)}
+                                  </span>
+                                )}
+                                <span className="tag tag-neutral mono">{prod.duration_days} Hari</span>
+                              </div>
+                              {alreadyActive ? (
+                                <span className="tag tag-emerald">Sudah Aktif</span>
+                              ) : (
+                                prod.is_featured && <span className="tag tag-accent">Utama</span>
                               )}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="btn btn-outline btn-sm"
-                              style={{ marginTop: 'auto', width: '100%' }}
-                            >
-                              Pesan via WhatsApp <ArrowUpRight size={14} />
-                            </a>
-                          )}
-                        </article>
-                      );
-                    })}
-                  </div>
+                            </div>
+                            <div>
+                              <strong style={{ fontSize: '15.5px', display: 'block', lineHeight: 1.3 }}>
+                                {prod.display_name}
+                              </strong>
+                              {matchedTryout && (
+                                <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)', display: 'block', marginTop: '3px' }}>
+                                  {matchedTryout.question_count} Soal · {matchedTryout.duration_minutes} Menit
+                                </span>
+                              )}
+                              <strong className="mono" style={{ fontSize: '20px', display: 'block', marginTop: '6px' }}>
+                                {rupiahVal}
+                              </strong>
+                            </div>
+                            {alreadyActive ? (
+                              <button
+                                type="button"
+                                className="btn btn-subtle btn-sm"
+                                style={{ marginTop: 'auto', width: '100%' }}
+                                onClick={() => setTab('catalog')}
+                              >
+                                Sudah Terbuka · Kerjakan di Katalog
+                              </button>
+                            ) : hasUrl ? (
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
+                                style={{ marginTop: 'auto', width: '100%' }}
+                                onClick={() => setCheckoutProd(prod)}
+                              >
+                                Beli Otomatis <ArrowUpRight size={14} />
+                              </button>
+                            ) : (
+                              <a
+                                href={buildWaUrl(
+                                  `Halo Admin Nexora, saya mau beli paket "${prod.display_name}" (${rupiahVal}). Email akun saya: ${session?.user?.email}`
+                                )}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="btn btn-outline btn-sm"
+                                style={{ marginTop: 'auto', width: '100%' }}
+                              >
+                                Pesan via WhatsApp <ArrowUpRight size={14} />
+                              </a>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
                 </section>
 
                 {/* Manual Voucher & Active Entitlements Grid */}
@@ -1491,7 +1588,7 @@ export default function StudentWorkspace({
                           >
                             <div>
                               <strong style={{ display: 'block', fontSize: '14.5px' }}>
-                                {scopeLabel(ent.scope)}
+                                {scopeLabel(ent.scope, catalog)}
                               </strong>
                               <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
                                 Berlaku sampai {formatDate(ent.expires_at)}
