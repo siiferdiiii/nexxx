@@ -18,7 +18,11 @@ import {
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
 import { useLenisScrollTo } from '../components/SmoothScroll.jsx';
-import { ADMIN_WA_DISPLAY, buildWaUrl } from '../lib/supabase.js';
+import {
+  ADMIN_WA_DISPLAY,
+  buildWaUrl,
+  isSupabaseConfigured,
+} from '../lib/supabase.js';
 import './LandingPage.css';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -463,10 +467,12 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                   <button
                     type="button"
                     className="btn btn-accent btn-lg"
-                    onClick={() => onQuickDemo('student')}
+                    onClick={() =>
+                      isSupabaseConfigured ? onOpenAuth('daftar') : onQuickDemo('student')
+                    }
                   >
                     <Play size={16} fill="currentColor" />
-                    Coba Ruang CAT Sekarang
+                    Mulai Tryout Gratis
                   </button>
                   <button
                     type="button"
@@ -610,9 +616,11 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                   <button
                     type="button"
                     className="btn btn-subtle btn-sm"
-                    onClick={() => onQuickDemo('student')}
+                    onClick={() =>
+                      isSupabaseConfigured ? onOpenAuth('daftar') : onQuickDemo('student')
+                    }
                   >
-                    Buka Simulator Penuh <ArrowUpRight size={14} />
+                    Mulai Simulasi Penuh <ArrowUpRight size={14} />
                   </button>
                 </div>
               </div>
@@ -1008,20 +1016,41 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                 </p>
               </div>
               <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  onClick={() => onQuickDemo('student')}
-                >
-                  Masuk Sandbox Peserta
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  onClick={() => onQuickDemo('admin')}
-                >
-                  Uji Panel Admin Studio
-                </button>
+                {isSupabaseConfigured ? (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => onOpenAuth('daftar')}
+                    >
+                      Daftar Akun Gratis
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => onOpenAuth('masuk')}
+                    >
+                      Masuk Akun
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={() => onQuickDemo('student')}
+                    >
+                      Masuk Sandbox Peserta
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-outline"
+                      onClick={() => onQuickDemo('admin')}
+                    >
+                      Uji Panel Admin Studio
+                    </button>
+                  </>
+                )}
               </div>
             </div>
           </div>

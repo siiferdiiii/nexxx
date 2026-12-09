@@ -162,20 +162,19 @@ export default function AuthView({
             </p>
           </div>
 
-          {!isRecoveryLock && (
+          {!isRecoveryLock && demoActive && (
             <div className="auth-sandbox-box">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
                 <strong style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '7px' }}>
                   <Sparkles size={15} style={{ color: 'var(--accent)' }} />
-                  Akses Cepat Mode Sandbox
+                  Mode Sandbox Lokal (Tanpa .env Supabase)
                 </strong>
-                <span className="tag tag-cobalt mono">
-                  {demoActive ? 'PENYIMPANAN LOKAL' : 'DEMO TERSEDIA'}
-                </span>
+                <span className="tag tag-amber mono">ENV BELUM AKTIF</span>
               </div>
               <p style={{ marginTop: '6px', fontSize: '13px', color: 'var(--ink-secondary)' }}>
-                Masuk dalam 1 klik untuk menguji ruang ujian CAT penuh, tukar voucher{' '}
-                <code className="mono">NXR-CPNS-2026</code>, atau mengelola bank soal di Admin Studio.
+                Variabel <code className="mono">VITE_SUPABASE_URL</code> &{' '}
+                <code className="mono">VITE_SUPABASE_ANON_KEY</code> belum dipasang (atau belum di-Redeploy di Vercel).
+                Begitu dipasang, kotak Sandbox ini otomatis hilang dan aplikasi tersambung ke database asli.
               </p>
               <div
                 className="auth-sandbox-actions"
@@ -186,14 +185,14 @@ export default function AuthView({
                   className="btn btn-accent btn-sm"
                   onClick={() => onQuickDemo('student')}
                 >
-                  <Play size={13} fill="currentColor" /> Masuk sebagai Peserta
+                  <Play size={13} fill="currentColor" /> Masuk Sandbox Peserta
                 </button>
                 <button
                   type="button"
                   className="btn btn-outline btn-sm"
                   onClick={() => onQuickDemo('admin')}
                 >
-                  <Shield size={14} /> Masuk sebagai Admin
+                  <Shield size={14} /> Masuk Sandbox Admin
                 </button>
               </div>
             </div>

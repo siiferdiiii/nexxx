@@ -31,22 +31,15 @@ function writeDemoStore(store) {
 }
 
 export function isDemoModeActive() {
-  if (!isSupabaseConfigured) return true;
-  try {
-    return localStorage.getItem(DEMO_FORCE_KEY) === '1';
-  } catch {
-    return false;
-  }
+  return !isSupabaseConfigured;
 }
 
-export function setForceDemoMode(flag) {
+export function setForceDemoMode() {
   try {
-    if (flag) localStorage.setItem(DEMO_FORCE_KEY, '1');
-    else localStorage.removeItem(DEMO_FORCE_KEY);
+    localStorage.removeItem(DEMO_FORCE_KEY);
   } catch {
     // abaikan
   }
-  emitDemoAuth();
 }
 
 function getDemoSession(store = readDemoStore()) {
@@ -210,7 +203,7 @@ export async function signUp({ fullName, email, password }) {
 }
 
 export async function quickDemoLogin(role = 'student') {
-  if (isSupabaseConfigured) setForceDemoMode(true);
+  if (isSupabaseConfigured) return null;
   const store = readDemoStore();
   const targetId = role === 'admin' ? 'demo-admin' : 'demo-student';
   let user = store.profiles.find((p) => p.id === targetId);

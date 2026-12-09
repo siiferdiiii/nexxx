@@ -4,6 +4,7 @@ const rawUrl = (import.meta.env.VITE_SUPABASE_URL || '').trim();
 const rawKey = (
   import.meta.env.VITE_SUPABASE_ANON_KEY ||
   import.meta.env.VITE_SUPABASE_KEY ||
+  import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY ||
   ''
 ).trim();
 
