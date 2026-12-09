@@ -1,30 +1,98 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, Eye, EyeOff, Play, Shield, Sparkles } from 'lucide-react';
-import { signIn, signUp, isDemoModeActive } from '../lib/api.js';
+import { ArrowLeft, Eye, EyeOff, KeyRound, Play, Shield, Sparkles } from 'lucide-react';
+import {
+  signIn,
+  signUp,
+  requestPasswordReset,
+  updateAccountPassword,
+  isDemoModeActive,
+} from '../lib/api.js';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
 import './AuthView.css';
 
-export default function AuthView({ initialMode = 'masuk', onBack, onQuickDemo }) {
-  const [mode, setMode] = useState(initialMode);
+export default function AuthView({
+  initialMode = 'masuk',
+  isRecoveryLock = false,
+  onRecoveryComplete,
+  onBack,
+  onQuickDemo,
+}) {
+  const [mode, setMode] = useState(initialMode); // 'masuk' | 'daftar' | 'lupa' | 'pemulihan'
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPw, setConfirmPw] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
 
+  useEffect(() => {
+    setMode(initialMode);
+    setNotice(null);
+  }, [initialMode]);
+
   const isRegister = mode === 'daftar';
+  const isForgot = mode === 'lupa';
+  const isRecovery = mode === 'pemulihan';
   const demoActive = isDemoModeActive();
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setNotice(null);
+
+    if (isRecovery) {
+      if (password.length < 6) {
+        setNotice({ type: 'error', text: 'Kata sandi baru minimal 6 karakter.' });
+        return;
+      }
+      if (password !== confirmPw) {
+        setNotice({ type: 'error', text: 'Konfirmasi kata sandi belum sama.' });
+        return;
+      }
+      setBusy(true);
+      try {
+        await updateAccountPassword(password);
+        setPassword('');
+        setConfirmPw('');
+        if (onRecoveryComplete) onRecoveryComplete();
+      } catch (err) {
+        setNotice({ type: 'error', text: err.message || 'Gagal memperbarui kata sandi.' });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
+    if (isForgot) {
+      setBusy(true);
+      try {
+        const res = await requestPasswordReset(email);
+        if (res.isDemo) {
+          setNotice({
+            type: 'ok',
+            text: 'Mode Sandbox Lokal aktif: di mode ini kamu tidak memerlukan password asli, cukup masukkan email terdaftar di tab Masuk.',
+          });
+        } else {
+          setNotice({
+            type: 'ok',
+            text: 'Tautan atur ulang kata sandi sudah dikirim ke email kamu. Cek Kotak Masuk atau folder Spam/Promosi.',
+          });
+        }
+      } catch (err) {
+        setNotice({ type: 'error', text: err.message || 'Gagal mengirim email reset kata sandi.' });
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
+
     if (isRegister && !fullName.trim()) {
       setNotice({ type: 'error', text: 'Nama lengkap wajib diisi.' });
       return;
     }
+
     setBusy(true);
     try {
       if (isRegister) {
@@ -49,9 +117,13 @@ export default function AuthView({ initialMode = 'masuk', onBack, onQuickDemo })
     <div className="auth-shell">
       {/* Compact Sticky Topbar for Mobile */}
       <header className="auth-mobile-bar">
-        <button type="button" className="btn btn-subtle btn-sm" onClick={onBack}>
-          <ArrowLeft size={15} /> Beranda
-        </button>
+        {!isRecoveryLock ? (
+          <button type="button" className="btn btn-subtle btn-sm" onClick={onBack}>
+            <ArrowLeft size={15} /> Beranda
+          </button>
+        ) : (
+          <span className="tag tag-cobalt mono">PEMULIHAN AKUN</span>
+        )}
         <BrandLogo size={30} />
         <ThemeToggleButton compact />
       </header>
@@ -59,9 +131,13 @@ export default function AuthView({ initialMode = 'masuk', onBack, onQuickDemo })
       {/* Left Editorial Column (Desktop) / Sandbox Quick Access below form (Mobile) */}
       <aside className="auth-aside">
         <div className="auth-aside-top">
-          <button type="button" className="btn btn-subtle btn-sm" onClick={onBack}>
-            <ArrowLeft size={15} /> Beranda
-          </button>
+          {!isRecoveryLock ? (
+            <button type="button" className="btn btn-subtle btn-sm" onClick={onBack}>
+              <ArrowLeft size={15} /> Beranda
+            </button>
+          ) : (
+            <span className="tag tag-cobalt mono">PEMULIHAN KATA SANDI</span>
+          )}
           <ThemeToggleButton compact />
         </div>
 
@@ -86,41 +162,42 @@ export default function AuthView({ initialMode = 'masuk', onBack, onQuickDemo })
             </p>
           </div>
 
-          {/* Sandbox Quick Access Box */}
-          <div className="auth-sandbox-box">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
-              <strong style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '7px' }}>
-                <Sparkles size={15} style={{ color: 'var(--accent)' }} />
-                Akses Cepat Mode Sandbox
-              </strong>
-              <span className="tag tag-cobalt mono">
-                {demoActive ? 'PENYIMPANAN LOKAL' : 'DEMO TERSEDIA'}
-              </span>
-            </div>
-            <p style={{ marginTop: '6px', fontSize: '13px', color: 'var(--ink-secondary)' }}>
-              Masuk dalam 1 klik untuk menguji ruang ujian CAT penuh, tukar voucher{' '}
-              <code className="mono">NXR-CPNS-2026</code>, atau mengelola bank soal di Admin Studio.
-            </p>
-            <div
-              className="auth-sandbox-actions"
-              style={{ marginTop: '14px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}
-            >
-              <button
-                type="button"
-                className="btn btn-accent btn-sm"
-                onClick={() => onQuickDemo('student')}
+          {!isRecoveryLock && (
+            <div className="auth-sandbox-box">
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', flexWrap: 'wrap' }}>
+                <strong style={{ fontSize: '14px', display: 'flex', alignItems: 'center', gap: '7px' }}>
+                  <Sparkles size={15} style={{ color: 'var(--accent)' }} />
+                  Akses Cepat Mode Sandbox
+                </strong>
+                <span className="tag tag-cobalt mono">
+                  {demoActive ? 'PENYIMPANAN LOKAL' : 'DEMO TERSEDIA'}
+                </span>
+              </div>
+              <p style={{ marginTop: '6px', fontSize: '13px', color: 'var(--ink-secondary)' }}>
+                Masuk dalam 1 klik untuk menguji ruang ujian CAT penuh, tukar voucher{' '}
+                <code className="mono">NXR-CPNS-2026</code>, atau mengelola bank soal di Admin Studio.
+              </p>
+              <div
+                className="auth-sandbox-actions"
+                style={{ marginTop: '14px', display: 'flex', gap: '10px', flexWrap: 'wrap' }}
               >
-                <Play size={13} fill="currentColor" /> Masuk sebagai Peserta
-              </button>
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => onQuickDemo('admin')}
-              >
-                <Shield size={14} /> Masuk sebagai Admin
-              </button>
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={() => onQuickDemo('student')}
+                >
+                  <Play size={13} fill="currentColor" /> Masuk sebagai Peserta
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline btn-sm"
+                  onClick={() => onQuickDemo('admin')}
+                >
+                  <Shield size={14} /> Masuk sebagai Admin
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <p className="mono auth-aside-foot" style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
@@ -137,46 +214,64 @@ export default function AuthView({ initialMode = 'masuk', onBack, onQuickDemo })
           transition={{ duration: 0.22 }}
           className="auth-card"
         >
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: '6px',
-              padding: '4px',
-              borderRadius: 'var(--radius-sm)',
-              background: 'var(--bg-subtle)',
-              marginBottom: '20px',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => {
-                setMode('masuk');
-                setNotice(null);
+          {!isForgot && !isRecovery && (
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '6px',
+                padding: '4px',
+                borderRadius: 'var(--radius-sm)',
+                background: 'var(--bg-subtle)',
+                marginBottom: '20px',
               }}
-              className={`btn btn-sm ${!isRegister ? 'btn-primary' : ''}`}
-              style={{ background: !isRegister ? undefined : 'transparent', border: 0 }}
             >
-              Masuk
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setMode('daftar');
-                setNotice(null);
-              }}
-              className={`btn btn-sm ${isRegister ? 'btn-primary' : ''}`}
-              style={{ background: isRegister ? undefined : 'transparent', border: 0 }}
-            >
-              Daftar Baru
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('masuk');
+                  setNotice(null);
+                }}
+                className={`btn btn-sm ${mode === 'masuk' ? 'btn-primary' : ''}`}
+                style={{ background: mode === 'masuk' ? undefined : 'transparent', border: 0 }}
+              >
+                Masuk
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMode('daftar');
+                  setNotice(null);
+                }}
+                className={`btn btn-sm ${isRegister ? 'btn-primary' : ''}`}
+                style={{ background: isRegister ? undefined : 'transparent', border: 0 }}
+              >
+                Daftar Baru
+              </button>
+            </div>
+          )}
+
+          {isRecovery && (
+            <span className="tag tag-accent mono" style={{ marginBottom: '12px' }}>
+              <KeyRound size={13} /> ATUR ULANG KATA SANDI
+            </span>
+          )}
 
           <h2 style={{ fontSize: '23px', fontWeight: 800, letterSpacing: '-0.02em' }}>
-            {isRegister ? 'Buat akun peserta' : 'Selamat datang kembali'}
+            {isRecovery
+              ? 'Buat kata sandi baru'
+              : isForgot
+              ? 'Lupa kata sandi?'
+              : isRegister
+              ? 'Buat akun peserta'
+              : 'Selamat datang kembali'}
           </h2>
           <p style={{ marginTop: '4px', color: 'var(--ink-secondary)', fontSize: '14px' }}>
-            {isRegister
+            {isRecovery
+              ? 'Masukkan kata sandi baru untuk akun Nexora kamu.'
+              : isForgot
+              ? 'Masukkan email akunmu. Kami akan mengirimkan tautan pemulihan kata sandi ke email tersebut.'
+              : isRegister
               ? 'Daftar gratis untuk langsung mengerjakan paket diagnostik.'
               : 'Masuk untuk melanjutkan sesi latihan dan melihat riwayat skor.'}
           </p>
@@ -203,49 +298,95 @@ export default function AuthView({ initialMode = 'masuk', onBack, onQuickDemo })
               </div>
             )}
 
-            <div className="field">
-              <label className="field-label" htmlFor="auth-email">
-                Alamat Email
-              </label>
-              <input
-                id="auth-email"
-                className="input"
-                type="email"
-                placeholder="nama@email.com"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                autoComplete="email"
-                required
-              />
-            </div>
-
-            <div className="field">
-              <label className="field-label" htmlFor="auth-password">
-                Kata Sandi
-              </label>
-              <div className="auth-pw-wrap">
+            {!isRecovery && (
+              <div className="field">
+                <label className="field-label" htmlFor="auth-email">
+                  Alamat Email
+                </label>
                 <input
-                  id="auth-password"
+                  id="auth-email"
                   className="input"
-                  type={showPassword ? 'text' : 'password'}
-                  placeholder="Minimal 6 karakter"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  minLength={6}
-                  autoComplete={isRegister ? 'new-password' : 'current-password'}
+                  type="email"
+                  placeholder="nama@email.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  autoComplete="email"
                   required
                 />
-                <button
-                  type="button"
-                  className="auth-pw-toggle"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                  title={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
-                >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                </button>
               </div>
-            </div>
+            )}
+
+            {!isForgot && (
+              <div className="field">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <label className="field-label" htmlFor="auth-password">
+                    {isRecovery ? 'Kata Sandi Baru' : 'Kata Sandi'}
+                  </label>
+                  {mode === 'masuk' && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMode('lupa');
+                        setNotice(null);
+                      }}
+                      style={{
+                        background: 'none',
+                        border: 0,
+                        padding: 0,
+                        fontSize: '12.5px',
+                        fontWeight: 700,
+                        color: 'var(--cobalt)',
+                      }}
+                    >
+                      Lupa kata sandi?
+                    </button>
+                  )}
+                </div>
+                <div className="auth-pw-wrap">
+                  <input
+                    id="auth-password"
+                    className="input"
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Minimal 6 karakter"
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                    minLength={6}
+                    autoComplete={isRegister || isRecovery ? 'new-password' : 'current-password'}
+                    required
+                  />
+                  <button
+                    type="button"
+                    className="auth-pw-toggle"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                    title={showPassword ? 'Sembunyikan kata sandi' : 'Tampilkan kata sandi'}
+                  >
+                    {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {isRecovery && (
+              <div className="field">
+                <label className="field-label" htmlFor="auth-confirm-password">
+                  Ulangi Kata Sandi Baru
+                </label>
+                <div className="auth-pw-wrap">
+                  <input
+                    id="auth-confirm-password"
+                    className="input"
+                    type={showPassword ? 'text' : 'password'}
+                    placeholder="Ketik ulang kata sandi baru"
+                    value={confirmPw}
+                    onChange={(e) => setConfirmPw(e.target.value)}
+                    minLength={6}
+                    autoComplete="new-password"
+                    required
+                  />
+                </div>
+              </div>
+            )}
 
             {notice && (
               <div
@@ -263,9 +404,36 @@ export default function AuthView({ initialMode = 'masuk', onBack, onQuickDemo })
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary btn-lg" disabled={busy} style={{ marginTop: '4px', width: '100%' }}>
-              {busy ? 'Memproses...' : isRegister ? 'Buat Akun & Masuk' : 'Masuk ke Ruang Kerja'}
+            <button
+              type="submit"
+              className="btn btn-primary btn-lg"
+              disabled={busy}
+              style={{ marginTop: '4px', width: '100%' }}
+            >
+              {busy
+                ? 'Memproses...'
+                : isRecovery
+                ? 'Simpan Kata Sandi Baru'
+                : isForgot
+                ? 'Kirim Tautan Reset ke Email'
+                : isRegister
+                ? 'Buat Akun & Masuk'
+                : 'Masuk ke Ruang Kerja'}
             </button>
+
+            {isForgot && (
+              <button
+                type="button"
+                className="btn btn-subtle"
+                onClick={() => {
+                  setMode('masuk');
+                  setNotice(null);
+                }}
+                style={{ width: '100%' }}
+              >
+                <ArrowLeft size={15} /> Kembali ke Halaman Masuk
+              </button>
+            )}
           </form>
         </motion.div>
       </main>

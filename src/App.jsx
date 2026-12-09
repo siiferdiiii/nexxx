@@ -27,7 +27,14 @@ function AppShell() {
 
   const [booting, setBooting] = useState(true);
   const [session, setSession] = useState(null);
-  const [authMode, setAuthMode] = useState(null); // null | 'masuk' | 'daftar'
+  const [authMode, setAuthMode] = useState(null); // null | 'masuk' | 'daftar' | 'lupa'
+  const [recoveryMode, setRecoveryMode] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return (
+      window.location.search.includes('reset=1') ||
+      window.location.hash.includes('type=recovery')
+    );
+  });
 
   const [profile, setProfile] = useState(null);
   const [passingGrades, setPassingGrades] = useState(DEFAULT_PASSING_GRADES);
@@ -51,10 +58,14 @@ function AppShell() {
       setBooting(false);
     });
 
-    const unsub = subscribeAuth((sess) => {
+    const unsub = subscribeAuth((sess, event) => {
       setSession(sess);
+      if (event === 'PASSWORD_RECOVERY') {
+        setRecoveryMode(true);
+      }
       if (!sess) {
         setAuthMode(null);
+        setRecoveryMode(false);
         setProfile(null);
         setScreen('student');
         setActiveExamTryout(null);
@@ -139,11 +150,27 @@ function AppShell() {
     );
   }
 
-  const isLanding = !session && !authMode;
-  const activeRouteKey = `${Boolean(session)}:${authMode || 'none'}:${screen}:${activeExamTryout?.id || ''}`;
+  const isLanding = !session && !authMode && !recoveryMode;
+  const activeRouteKey = `${Boolean(session)}:${recoveryMode}:${authMode || 'none'}:${screen}:${activeExamTryout?.id || ''}`;
 
   return (
     <SmoothScrollProvider enabled={true} routeKey={activeRouteKey}>
+      {recoveryMode ? (
+        <AuthView
+          initialMode="pemulihan"
+          isRecoveryLock={true}
+          onRecoveryComplete={() => {
+            if (typeof window !== 'undefined') {
+              window.history.replaceState({}, '', window.location.pathname);
+            }
+            setRecoveryMode(false);
+            notify.success('Kata sandi baru berhasil disimpan!');
+          }}
+          onBack={() => setRecoveryMode(false)}
+          onQuickDemo={handleQuickDemo}
+        />
+      ) : (
+        <>
       {isLanding && (
         <LandingPage
           onOpenAuth={(mode) => setAuthMode(mode)}
@@ -235,6 +262,8 @@ function AppShell() {
             onSignOut={handleSignOut}
           />
         )}
+        </>
+      )}
     </SmoothScrollProvider>
   );
 }

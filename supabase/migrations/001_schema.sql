@@ -764,3 +764,35 @@ as $$
   order by score desc, duration_seconds asc, finished_at asc
   limit 100;
 $$;
+
+-- Cadangan Admin: Reset password peserta secara langsung tanpa kuota email
+create or replace function public.admin_reset_student_password(p_user_id uuid, p_new_password text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, extensions
+as $$
+declare
+  v_target_role text;
+begin
+  if not public.is_staff() then
+    raise exception 'Hanya admin yang dapat mengatur ulang kata sandi peserta.';
+  end if;
+
+  if length(trim(coalesce(p_new_password, ''))) < 6 then
+    raise exception 'Kata sandi baru minimal 6 karakter.';
+  end if;
+
+  select role into v_target_role from public.profiles where id = p_user_id;
+  if v_target_role = 'admin' and not public.is_owner_admin() then
+    raise exception 'Co-admin tidak dapat mengubah kata sandi admin utama.';
+  end if;
+
+  update auth.users
+  set encrypted_password = crypt(p_new_password, gen_salt('bf')),
+      updated_at = now()
+  where id = p_user_id;
+
+  return found;
+end;
+$$;

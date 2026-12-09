@@ -87,8 +87,8 @@ export function subscribeAuth(callback) {
   authListeners.add(callback);
   let supaSub = null;
   if (isSupabaseConfigured) {
-    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (!isDemoModeActive()) callback(session);
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!isDemoModeActive()) callback(session, event);
     });
     supaSub = data.subscription;
   }
@@ -96,6 +96,50 @@ export function subscribeAuth(callback) {
     authListeners.delete(callback);
     if (supaSub) supaSub.unsubscribe();
   };
+}
+
+export async function requestPasswordReset(email) {
+  const cleanEmail = String(email || '').trim();
+  if (!cleanEmail) throw new Error('Masukkan alamat email akun kamu.');
+
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const exists = store.profiles.some(
+      (p) => p.email.toLowerCase() === cleanEmail.toLowerCase()
+    );
+    if (!exists) {
+      throw new Error('Email belum terdaftar di penyimpanan lokal Sandbox.');
+    }
+    return { isDemo: true };
+  }
+
+  const redirectTo = `${window.location.origin}/?reset=1`;
+  const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+    redirectTo,
+  });
+  if (error) {
+    const msg = error.message || '';
+    if (/rate limit|too many/i.test(msg)) {
+      throw new Error('Terlalu banyak permintaan reset. Tunggu beberapa menit lalu coba lagi.');
+    }
+    throw new Error(msg);
+  }
+  return { isDemo: false };
+}
+
+export async function updateAccountPassword(newPassword) {
+  const clean = String(newPassword || '');
+  if (clean.length < 6) {
+    throw new Error('Kata sandi baru minimal 6 karakter.');
+  }
+
+  if (isDemoModeActive()) {
+    return true;
+  }
+
+  const { error } = await supabase.auth.updateUser({ password: clean });
+  if (error) throw new Error(error.message);
+  return true;
 }
 
 export async function signIn({ email, password }) {
