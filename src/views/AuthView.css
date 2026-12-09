@@ -1,0 +1,151 @@
+.auth-shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--bg-paper);
+}
+
+.auth-mobile-bar {
+  display: none;
+}
+
+.auth-aside {
+  padding: 36px clamp(24px, 5vw, 56px);
+  border-right: 1px solid var(--line);
+  background: var(--bg-subtle);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 32px;
+}
+
+.auth-aside-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.auth-main {
+  padding: 36px clamp(24px, 5vw, 56px);
+  display: grid;
+  place-items: center;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  background: var(--bg-surface);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: 28px;
+  box-shadow: var(--shadow-sm);
+}
+
+.auth-sandbox-box {
+  margin-top: 28px;
+  padding: 18px 20px;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
+  border: 1.5px solid var(--line-strong);
+}
+
+.auth-pw-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.auth-pw-wrap .input {
+  padding-right: 46px;
+}
+
+.auth-pw-wrap .input::-ms-reveal,
+.auth-pw-wrap .input::-ms-clear {
+  display: none;
+}
+
+.auth-pw-toggle {
+  position: absolute;
+  right: 6px;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--ink-muted);
+  display: grid;
+  place-items: center;
+  transition: color 0.15s ease, background-color 0.15s ease;
+}
+
+.auth-pw-toggle:hover {
+  color: var(--ink-primary);
+  background: var(--bg-subtle);
+}
+
+@media (max-width: 900px) {
+  .auth-shell {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .auth-mobile-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+    background: var(--bg-surface);
+    position: sticky;
+    top: 0;
+    z-index: 30;
+  }
+
+  /* Put form FIRST above the fold on mobile */
+  .auth-main {
+    order: 1;
+    padding: 20px 16px 12px;
+  }
+
+  .auth-card {
+    padding: 20px 18px;
+    max-width: 500px;
+  }
+
+  .auth-aside {
+    order: 2;
+    padding: 16px 16px 36px;
+    border-right: 0;
+    background: transparent;
+    gap: 16px;
+    align-items: center;
+  }
+
+  .auth-aside-top,
+  .auth-aside-copy,
+  .auth-aside-foot {
+    display: none;
+  }
+
+  .auth-aside-inner {
+    width: 100%;
+    max-width: 500px !important;
+  }
+
+  .auth-sandbox-box {
+    margin-top: 0;
+    padding: 16px;
+  }
+}
+
+@media (max-width: 480px) {
+  .auth-sandbox-actions {
+    flex-direction: column;
+  }
+
+  .auth-sandbox-actions .btn {
+    width: 100%;
+  }
+}

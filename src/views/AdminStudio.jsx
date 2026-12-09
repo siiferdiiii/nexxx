@@ -1,0 +1,1717 @@
+import { useCallback, useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'motion/react';
+import {
+  ArrowLeft,
+  Plus,
+  Edit3,
+  Trash2,
+  Upload,
+  Download,
+  Copy,
+  FileSpreadsheet,
+  Ticket,
+  Users,
+  BookOpen,
+  Trophy,
+  Check,
+  X,
+} from 'lucide-react';
+import { ThemeToggleButton } from '../components/ThemeContext.jsx';
+import BrandLogo from '../components/BrandLogo.jsx';
+import { useFeedback } from '../components/FeedbackContext.jsx';
+import {
+  adminFetchTryouts,
+  adminSaveTryout,
+  adminDeleteTryout,
+  adminFetchQuestions,
+  adminSaveQuestion,
+  adminBulkInsertQuestions,
+  adminDeleteQuestion,
+  adminClearQuestions,
+  adminFetchVouchers,
+  adminGenerateVouchers,
+  adminDeleteVoucher,
+  adminFetchStudents,
+  fetchLeaderboard,
+  adminDeleteAttempt,
+} from '../lib/api.js';
+import {
+  CATEGORIES,
+  categoryLabel,
+  scopeLabel,
+} from '../lib/scoring.js';
+import {
+  downloadQuestionTemplate,
+  parseQuestionsExcel,
+  exportLeaderboardToExcel,
+} from '../lib/excel.js';
+import './AdminStudio.css';
+
+const ADMIN_TABS = [
+  { id: 'tryouts', label: 'Bank Tryout & Soal', icon: BookOpen },
+  { id: 'vouchers', label: 'Kode Voucher', icon: Ticket },
+  { id: 'results', label: 'Hasil & Ekspor', icon: Trophy },
+  { id: 'students', label: 'Peserta', icon: Users },
+];
+
+const EMPTY_TRYOUT = {
+  id: null,
+  title: '',
+  subtitle: '',
+  category: 'cpns',
+  scoring_mode: 'skd',
+  difficulty: 'Sedang',
+  duration_minutes: 100,
+  is_free: false,
+  is_published: false,
+};
+
+const EMPTY_QUESTION = {
+  id: null,
+  subtest: 'TWK',
+  topic: '',
+  body: '',
+  options: ['', '', '', '', ''],
+  key: {
+    correct_index: 0,
+    option_scores: [1, 2, 3, 4, 5],
+    weight: 5,
+    explanation: '',
+  },
+};
+
+async function copyClipboard(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export default function AdminStudio({ passingGrades, onExitToStudent }) {
+  const { notify, confirm } = useFeedback();
+
+  const [tab, setTab] = useState('tryouts');
+
+  // Tryouts & Question Workbench state
+  const [tryouts, setTryouts] = useState([]);
+  const [loadingTryouts, setLoadingTryouts] = useState(true);
+  const [editingTryout, setEditingTryout] = useState(null);
+  const [savingTryout, setSavingTryout] = useState(false);
+
+  const [activeBank, setActiveBank] = useState(null);
+  const [bankQuestions, setBankQuestions] = useState([]);
+  const [editingQuestion, setEditingQuestion] = useState(null);
+  const [excelPreview, setExcelPreview] = useState(null);
+  const [importingExcel, setImportingExcel] = useState(false);
+
+  // Vouchers state
+  const [vouchers, setVouchers] = useState([]);
+  const [vForm, setVForm] = useState({
+    count: 5,
+    scope: 'cpns',
+    days: 30,
+    maxUses: 1,
+    note: '',
+  });
+  const [freshCodes, setFreshCodes] = useState([]);
+  const [creatingVouchers, setCreatingVouchers] = useState(false);
+
+  // Results state
+  const [selectedResultTryout, setSelectedResultTryout] = useState('');
+  const [resultRows, setResultRows] = useState([]);
+
+  // Students state
+  const [studentQuery, setStudentQuery] = useState('');
+  const [students, setStudents] = useState([]);
+
+  const loadTryouts = useCallback(async () => {
+    setLoadingTryouts(true);
+    try {
+      const list = await adminFetchTryouts();
+      setTryouts(list);
+      if (list.length > 0 && !selectedResultTryout) {
+        setSelectedResultTryout(list[0].id);
+      }
+    } catch (err) {
+      notify.error(err.message || 'Gagal memuat daftar tryout.');
+    } finally {
+      setLoadingTryouts(false);
+    }
+  }, [notify, selectedResultTryout]);
+
+  const loadBankQuestions = useCallback(
+    async (tryoutId) => {
+      try {
+        const qs = await adminFetchQuestions(tryoutId);
+        setBankQuestions(qs);
+      } catch (err) {
+        notify.error(err.message || 'Gagal memuat butir soal.');
+      }
+    },
+    [notify]
+  );
+
+  const loadVouchers = useCallback(async () => {
+    try {
+      const list = await adminFetchVouchers();
+      setVouchers(list);
+    } catch (err) {
+      notify.error(err.message || 'Gagal memuat daftar voucher.');
+    }
+  }, [notify]);
+
+  useEffect(() => {
+    loadTryouts();
+    loadVouchers();
+  }, [loadTryouts, loadVouchers]);
+
+  useEffect(() => {
+    if (tab !== 'results') return;
+    fetchLeaderboard(selectedResultTryout || null)
+      .then(setResultRows)
+      .catch((e) => notify.error(e.message));
+  }, [tab, selectedResultTryout, notify]);
+
+  useEffect(() => {
+    if (tab !== 'students') return undefined;
+    const timer = setTimeout(() => {
+      adminFetchStudents(studentQuery)
+        .then(setStudents)
+        .catch((e) => notify.error(e.message));
+    }, 220);
+    return () => clearTimeout(timer);
+  }, [tab, studentQuery, notify]);
+
+  const handleSaveTryout = async (e) => {
+    e.preventDefault();
+    if (!editingTryout.title.trim()) {
+      notify.error('Judul paket wajib diisi.');
+      return;
+    }
+    setSavingTryout(true);
+    try {
+      await adminSaveTryout(editingTryout);
+      notify.success(
+        editingTryout.id ? 'Pengaturan paket diperbarui.' : 'Paket tryout baru berhasil dibuat.'
+      );
+      setEditingTryout(null);
+      await loadTryouts();
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setSavingTryout(false);
+    }
+  };
+
+  const handleTogglePublish = async (t) => {
+    if (!t.is_published && t.question_count === 0) {
+      notify.error('Tambahkan minimal 1 butir soal sebelum menerbitkan paket ini.');
+      return;
+    }
+    try {
+      await adminSaveTryout({ ...t, is_published: !t.is_published });
+      notify.success(t.is_published ? 'Paket dikembalikan ke status Draf.' : 'Paket diterbitkan!');
+      await loadTryouts();
+    } catch (err) {
+      notify.error(err.message);
+    }
+  };
+
+  const handleToggleFree = async (t) => {
+    try {
+      await adminSaveTryout({ ...t, is_free: !t.is_free });
+      notify.success(
+        !t.is_free ? 'Paket kini dapat diakses Gratis.' : 'Paket diubah menjadi Akses Voucher.'
+      );
+      await loadTryouts();
+    } catch (err) {
+      notify.error(err.message);
+    }
+  };
+
+  const handleDeleteTryout = async (t) => {
+    const ok = await confirm({
+      title: `Hapus Paket "${t.title}"?`,
+      description:
+        'Seluruh butir soal dan riwayat skor peserta pada paket ini akan ikut terhapus secara permanen.',
+      confirmLabel: 'Hapus Paket',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await adminDeleteTryout(t.id);
+      if (activeBank?.id === t.id) setActiveBank(null);
+      notify.success('Paket tryout dihapus.');
+      await loadTryouts();
+    } catch (err) {
+      notify.error(err.message);
+    }
+  };
+
+  const openQuestionWorkbench = async (t) => {
+    setActiveBank(t);
+    setEditingQuestion(null);
+    setExcelPreview(null);
+    await loadBankQuestions(t.id);
+  };
+
+  const handleSaveQuestion = async (e) => {
+    e.preventDefault();
+    const cleanOpts = editingQuestion.options.map((o) => o.trim()).filter(Boolean);
+    if (!editingQuestion.body.trim()) {
+      notify.error('Teks pertanyaan wajib diisi.');
+      return;
+    }
+    if (cleanOpts.length < 2) {
+      notify.error('Isi minimal 2 pilihan jawaban.');
+      return;
+    }
+
+    const isTkp =
+      activeBank.scoring_mode === 'skd' &&
+      editingQuestion.subtest.trim().toUpperCase() === 'TKP';
+
+    const payload = {
+      ...editingQuestion,
+      subtest: editingQuestion.subtest.trim().toUpperCase() || 'UMUM',
+      options: cleanOpts,
+      key: {
+        ...editingQuestion.key,
+        option_scores: isTkp
+          ? editingQuestion.key.option_scores.slice(0, cleanOpts.length).map((n) => Number(n) || 1)
+          : null,
+        correct_index: isTkp
+          ? editingQuestion.key.option_scores
+              .slice(0, cleanOpts.length)
+              .indexOf(Math.max(...editingQuestion.key.option_scores.slice(0, cleanOpts.length)))
+          : Math.min(Number(editingQuestion.key.correct_index) || 0, cleanOpts.length - 1),
+      },
+    };
+
+    try {
+      await adminSaveQuestion(activeBank.id, payload);
+      notify.success(editingQuestion.id ? 'Butir soal diperbarui.' : 'Butir soal baru ditambahkan.');
+      setEditingQuestion(null);
+      await loadBankQuestions(activeBank.id);
+      await loadTryouts();
+    } catch (err) {
+      notify.error(err.message);
+    }
+  };
+
+  const handleExcelSelect = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      const parsed = await parseQuestionsExcel(file);
+      setExcelPreview(parsed);
+    } catch (err) {
+      notify.error(err.message || 'Gagal membaca file Excel.');
+    }
+  };
+
+  const handleConfirmExcelImport = async () => {
+    if (!excelPreview || excelPreview.questions.length === 0) return;
+    setImportingExcel(true);
+    try {
+      const count = await adminBulkInsertQuestions(activeBank.id, excelPreview.questions);
+      notify.success(`${count} butir soal dari Excel berhasil ditambahkan.`);
+      setExcelPreview(null);
+      await loadBankQuestions(activeBank.id);
+      await loadTryouts();
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setImportingExcel(false);
+    }
+  };
+
+  const handleClearAllQuestions = async () => {
+    const ok = await confirm({
+      title: 'Kosongkan Seluruh Soal di Paket Ini?',
+      description: `Semua (${bankQuestions.length}) butir soal di "${activeBank.title}" akan dihapus dan tidak dapat dibatalkan.`,
+      confirmLabel: 'Kosongkan Soal',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    try {
+      await adminClearQuestions(activeBank.id);
+      notify.success('Seluruh soal di paket ini telah dihapus.');
+      await loadBankQuestions(activeBank.id);
+      await loadTryouts();
+    } catch (err) {
+      notify.error(err.message);
+    }
+  };
+
+  const handleCreateVouchers = async (e) => {
+    e.preventDefault();
+    setCreatingVouchers(true);
+    try {
+      const created = await adminGenerateVouchers(vForm);
+      setFreshCodes(created);
+      notify.success(`${created.length} kode voucher baru berhasil dibuat.`);
+      await loadVouchers();
+    } catch (err) {
+      notify.error(err.message);
+    } finally {
+      setCreatingVouchers(false);
+    }
+  };
+
+  const handleCopyVoucherMsg = async (v) => {
+    const msg = `Terima kasih telah memesan akses Nexora.\nKode Voucher: ${v.code}\nCakupan: ${scopeLabel(v.scope)} (${v.duration_days} hari).\nMasukkan di menu Tukar Voucher setelah masuk akun.`;
+    if (await copyClipboard(msg)) {
+      notify.success('Pesan siap kirim untuk pembeli telah disalin.');
+    }
+  };
+
+  const handleRemoveVoucher = async (v) => {
+    const ok = await confirm({
+      title: `Hapus Kode ${v.code}?`,
+      description: 'Kode voucher ini tidak akan bisa ditukarkan lagi oleh peserta.',
+      confirmLabel: 'Hapus Voucher',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    await adminDeleteVoucher(v.id);
+    notify.success('Kode voucher dihapus.');
+    await loadVouchers();
+  };
+
+  const handleRemoveResult = async (r) => {
+    const ok = await confirm({
+      title: 'Hapus Hasil Ujian Ini?',
+      description: `Skor ${r.score} milik ${r.full_name} akan dihapus permanen.`,
+      confirmLabel: 'Hapus',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    await adminDeleteAttempt(r.attempt_id);
+    setResultRows((prev) => prev.filter((x) => x.attempt_id !== r.attempt_id));
+    notify.success('Data hasil dihapus.');
+  };
+
+  return (
+    <div className="adm-page">
+      {/* Compact Responsive Admin Header */}
+      <header className="adm-header">
+        <div className="adm-header-top">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '16px', minWidth: 0 }}>
+            <BrandLogo size={34} label="Nexora Studio" badge={{ text: 'ADMIN', tone: 'tag-accent' }} />
+
+            <nav className="adm-tabs-desktop" aria-label="Menu Admin Desktop">
+              {ADMIN_TABS.map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className={`btn btn-sm ${tab === item.id ? 'btn-primary' : 'btn-subtle'}`}
+                  >
+                    <Icon size={15} /> {item.label}
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+            <ThemeToggleButton compact />
+            <button type="button" className="btn btn-outline btn-sm" onClick={onExitToStudent}>
+              <ArrowLeft size={15} />
+              <span>
+                <span className="adm-back-text-full">Lihat </span>Ruang Peserta
+              </span>
+            </button>
+          </div>
+        </div>
+
+        {/* Horizontal Swipeable Tabs on Tablet & Mobile */}
+        <nav className="adm-tabs-mobile-wrap" aria-label="Menu Admin Mobile">
+          {ADMIN_TABS.map((item) => {
+            const Icon = item.icon;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setTab(item.id)}
+                className={`btn btn-sm ${tab === item.id ? 'btn-primary' : 'btn-subtle'}`}
+                style={{ flexShrink: 0 }}
+              >
+                <Icon size={14} /> {item.label}
+              </button>
+            );
+          })}
+        </nav>
+      </header>
+
+      <main className="adm-main">
+        {/* ====================================================================
+            TAB 1: BANK TRYOUT & VISUAL QUESTION WORKBENCH
+           ==================================================================== */}
+        {tab === 'tryouts' && (
+          <>
+            {!activeBank ? (
+              <>
+                <div className="adm-page-head">
+                  <div>
+                    <h1 style={{ fontSize: 'clamp(21px, 2.5vw, 25px)', fontWeight: 800 }}>
+                      Manajemen Paket Simulasi
+                    </h1>
+                    <p style={{ color: 'var(--ink-secondary)', fontSize: '14px', marginTop: '2px' }}>
+                      Buat paket baru, atur skema skoring (SKD BKN / Skala 1000 / Standar), dan kelola bank soal.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn btn-accent"
+                    onClick={() => setEditingTryout({ ...EMPTY_TRYOUT })}
+                  >
+                    <Plus size={16} /> Buat Paket Tryout
+                  </button>
+                </div>
+
+                {/* Inline Create/Edit Form */}
+                <AnimatePresence>
+                  {editingTryout && (
+                    <motion.form
+                      initial={{ opacity: 0, y: -10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -10 }}
+                      onSubmit={handleSaveTryout}
+                      className="ws-panel ws-panel-strong"
+                      style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                        <h2 style={{ fontSize: '18px', fontWeight: 800 }}>
+                          {editingTryout.id ? 'Edit Pengaturan Paket' : 'Buat Paket Tryout Baru'}
+                        </h2>
+                        <button
+                          type="button"
+                          className="btn btn-subtle btn-sm"
+                          onClick={() => setEditingTryout(null)}
+                        >
+                          <X size={15} /> Batal
+                        </button>
+                      </div>
+
+                      <div
+                        style={{
+                          display: 'grid',
+                          gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))',
+                          gap: '14px',
+                        }}
+                      >
+                        <div className="field" style={{ gridColumn: '1 / -1' }}>
+                          <label className="field-label">Judul Paket Simulasi</label>
+                          <input
+                            className="input"
+                            placeholder="Contoh: Tryout Akbar SKD CPNS Nasional — Paket #03"
+                            value={editingTryout.title}
+                            onChange={(e) =>
+                              setEditingTryout({ ...editingTryout, title: e.target.value })
+                            }
+                            required
+                          />
+                        </div>
+
+                        <div className="field" style={{ gridColumn: '1 / -1' }}>
+                          <label className="field-label">Deskripsi Singkat</label>
+                          <input
+                            className="input"
+                            placeholder="Ringkasan cakupan materi dan subtes..."
+                            value={editingTryout.subtitle || ''}
+                            onChange={(e) =>
+                              setEditingTryout({ ...editingTryout, subtitle: e.target.value })
+                            }
+                          />
+                        </div>
+
+                        <div className="field">
+                          <label className="field-label">Kategori</label>
+                          <select
+                            className="select"
+                            value={editingTryout.category}
+                            onChange={(e) => {
+                              const cat = e.target.value;
+                              const mode =
+                                CATEGORIES.find((c) => c.id === cat)?.defaultMode || 'standard';
+                              setEditingTryout({
+                                ...editingTryout,
+                                category: cat,
+                                scoring_mode: mode,
+                              });
+                            }}
+                          >
+                            {CATEGORIES.map((c) => (
+                              <option key={c.id} value={c.id}>
+                                {c.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="field">
+                          <label className="field-label">Sistem Skoring</label>
+                          <select
+                            className="select"
+                            value={editingTryout.scoring_mode}
+                            onChange={(e) =>
+                              setEditingTryout({ ...editingTryout, scoring_mode: e.target.value })
+                            }
+                          >
+                            <option value="skd">CAT SKD BKN (TWK/TIU +5, TKP 1–5)</option>
+                            <option value="irt">UTBK / Terstandar (Skala 0–1000)</option>
+                            <option value="standard">Standar Akademik (Skala 0–100)</option>
+                          </select>
+                        </div>
+
+                        <div className="field">
+                          <label className="field-label">Tingkat Kesulitan</label>
+                          <select
+                            className="select"
+                            value={editingTryout.difficulty}
+                            onChange={(e) =>
+                              setEditingTryout({ ...editingTryout, difficulty: e.target.value })
+                            }
+                          >
+                            <option value="Mudah">Mudah</option>
+                            <option value="Sedang">Sedang</option>
+                            <option value="Sulit">Sulit</option>
+                          </select>
+                        </div>
+
+                        <div className="field">
+                          <label className="field-label">Durasi Ujian (Menit)</label>
+                          <input
+                            type="number"
+                            min="1"
+                            max="360"
+                            className="input mono"
+                            value={editingTryout.duration_minutes}
+                            onChange={(e) =>
+                              setEditingTryout({
+                                ...editingTryout,
+                                duration_minutes: e.target.value,
+                              })
+                            }
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '18px', flexWrap: 'wrap', alignItems: 'center' }}>
+                        <label style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
+                          <input
+                            type="checkbox"
+                            checked={Boolean(editingTryout.is_free)}
+                            onChange={(e) =>
+                              setEditingTryout({ ...editingTryout, is_free: e.target.checked })
+                            }
+                          />
+                          Buka Gratis untuk semua pendaftar (tanpa voucher)
+                        </label>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '10px' }}>
+                        <button type="submit" className="btn btn-primary" disabled={savingTryout}>
+                          <Check size={16} /> {savingTryout ? 'Menyimpan...' : 'Simpan Paket'}
+                        </button>
+                      </div>
+                    </motion.form>
+                  )}
+                </AnimatePresence>
+
+                {loadingTryouts ? (
+                  <div className="ws-panel">Memuat daftar paket...</div>
+                ) : (
+                  <>
+                    {/* Desktop Table (> 960px) */}
+                    <div className="ws-table-wrap adm-desktop-table">
+                      <table className="ws-table">
+                        <thead>
+                          <tr>
+                            <th>Judul Paket</th>
+                            <th>Kategori & Mode</th>
+                            <th>Durasi</th>
+                            <th>Soal</th>
+                            <th>Akses</th>
+                            <th>Status</th>
+                            <th>Tindakan</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {tryouts.map((t) => (
+                            <tr key={t.id}>
+                              <td>
+                                <strong style={{ display: 'block' }}>{t.title}</strong>
+                                <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
+                                  {t.difficulty} · {t.attempt_count || 0} pengerjaan
+                                </span>
+                              </td>
+                              <td>
+                                <span className="tag tag-cobalt mono">{categoryLabel(t.category)}</span>
+                                <span style={{ fontSize: '12px', color: 'var(--ink-muted)', display: 'block', marginTop: '3px' }}>
+                                  {t.scoring_mode.toUpperCase()}
+                                </span>
+                              </td>
+                              <td className="mono">{t.duration_minutes} mnt</td>
+                              <td className="mono" style={{ fontWeight: 800 }}>
+                                {t.question_count}
+                              </td>
+                              <td>
+                                <button
+                                  type="button"
+                                  onClick={() => handleToggleFree(t)}
+                                  className={`tag ${t.is_free ? 'tag-emerald' : 'tag-amber'}`}
+                                  title="Klik untuk ubah Gratis / Voucher"
+                                >
+                                  {t.is_free ? 'Gratis' : 'Voucher'}
+                                </button>
+                              </td>
+                              <td>
+                                <span className={`tag ${t.is_published ? 'tag-emerald' : 'tag-neutral'}`}>
+                                  {t.is_published ? 'Terbit' : 'Draf'}
+                                </span>
+                              </td>
+                              <td>
+                                <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                                  <button
+                                    type="button"
+                                    className="btn btn-primary btn-sm"
+                                    onClick={() => openQuestionWorkbench(t)}
+                                  >
+                                    Kelola Soal ({t.question_count})
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-subtle btn-sm"
+                                    onClick={() => setEditingTryout({ ...t })}
+                                    aria-label="Edit pengaturan paket"
+                                  >
+                                    <Edit3 size={14} />
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    onClick={() => handleTogglePublish(t)}
+                                  >
+                                    {t.is_published ? 'Tarik' : 'Terbitkan'}
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="btn btn-danger btn-sm"
+                                    onClick={() => handleDeleteTryout(t)}
+                                    aria-label="Hapus paket"
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    {/* Mobile & Tablet Cards (<= 960px) */}
+                    <div className="adm-mobile-cards">
+                      {tryouts.map((t) => (
+                        <article key={t.id} className="adm-m-card">
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                            <span className="tag tag-cobalt mono">{categoryLabel(t.category)}</span>
+                            <span className={`tag ${t.is_published ? 'tag-emerald' : 'tag-neutral'}`}>
+                              {t.is_published ? 'Terbit' : 'Draf'}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleToggleFree(t)}
+                              className={`tag ${t.is_free ? 'tag-emerald' : 'tag-amber'}`}
+                            >
+                              {t.is_free ? 'Gratis' : 'Akses Voucher'}
+                            </button>
+                          </div>
+
+                          <div>
+                            <h3 style={{ fontSize: '16.5px', fontWeight: 800, lineHeight: 1.32 }}>
+                              {t.title}
+                            </h3>
+                            <div className="adm-m-meta" style={{ marginTop: '6px' }}>
+                              <span className="mono">{t.question_count} Soal</span>
+                              <span>•</span>
+                              <span className="mono">{t.duration_minutes} Menit</span>
+                              <span>•</span>
+                              <span>{t.difficulty}</span>
+                              <span>•</span>
+                              <span>Mode {t.scoring_mode.toUpperCase()}</span>
+                            </div>
+                          </div>
+
+                          <div className="adm-m-actions">
+                            <button
+                              type="button"
+                              className="btn btn-primary btn-sm"
+                              style={{ flex: '1 1 auto' }}
+                              onClick={() => openQuestionWorkbench(t)}
+                            >
+                              Kelola Soal ({t.question_count})
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={() => handleTogglePublish(t)}
+                            >
+                              {t.is_published ? 'Tarik' : 'Terbitkan'}
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-subtle btn-sm"
+                              onClick={() => setEditingTryout({ ...t })}
+                              aria-label="Edit pengaturan paket"
+                            >
+                              <Edit3 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() => handleDeleteTryout(t)}
+                              aria-label="Hapus paket"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              /* ==============================================================
+                 VISUAL QUESTION WORKBENCH + EXCEL IMPORTER
+                 ============================================================== */
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+                <div className="adm-page-head">
+                  <div>
+                    <button
+                      type="button"
+                      className="btn btn-subtle btn-sm"
+                      onClick={() => setActiveBank(null)}
+                      style={{ marginBottom: '8px', width: 'auto' }}
+                    >
+                      <ArrowLeft size={14} /> Kembali ke Daftar Paket
+                    </button>
+                    <h1 style={{ fontSize: 'clamp(19px, 2.4vw, 23px)', fontWeight: 800 }}>
+                      Bank Soal: {activeBank.title}
+                    </h1>
+                    <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
+                      Mode Skoring: <strong>{activeBank.scoring_mode.toUpperCase()}</strong> · Total{' '}
+                      <strong>{bankQuestions.length}</strong> butir soal
+                    </p>
+                  </div>
+
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    <button
+                      type="button"
+                      className="btn btn-accent"
+                      onClick={() =>
+                        setEditingQuestion({
+                          ...EMPTY_QUESTION,
+                          subtest: activeBank.scoring_mode === 'skd' ? 'TWK' : 'PU',
+                          key: { ...EMPTY_QUESTION.key },
+                        })
+                      }
+                    >
+                      <Plus size={16} /> Tambah Soal Manual
+                    </button>
+                    {bankQuestions.length > 0 && (
+                      <button
+                        type="button"
+                        className="btn btn-danger"
+                        onClick={handleClearAllQuestions}
+                      >
+                        Kosongkan Semua
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Excel Import & Template Box */}
+                <section className="ws-panel" style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div className="adm-toolbar-row">
+                    <div style={{ maxWidth: '600px' }}>
+                      <strong style={{ fontSize: '16px', display: 'block' }}>
+                        Impor Massal via Excel (.xlsx)
+                      </strong>
+                      <span style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
+                        Mendukung format 2-Sheet SKD CPNS (TWK/TIU + TKP bobot 1–5) maupun 1-Sheet
+                        Reguler/UTBK lengkap dengan kolom Pembahasan.
+                      </span>
+                    </div>
+
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', width: 'auto' }}>
+                      <button
+                        type="button"
+                        className="btn btn-subtle btn-sm"
+                        onClick={() =>
+                          downloadQuestionTemplate(
+                            activeBank.scoring_mode === 'skd' ? 'skd' : 'reguler'
+                          )
+                        }
+                      >
+                        <Download size={14} /> Unduh Template
+                      </button>
+
+                      <label className="btn btn-outline btn-sm">
+                        <Upload size={14} /> Pilih File .xlsx
+                        <input
+                          type="file"
+                          accept=".xlsx"
+                          onChange={handleExcelSelect}
+                          style={{ display: 'none' }}
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {excelPreview && (
+                    <div
+                      style={{
+                        padding: '14px 16px',
+                        borderRadius: 'var(--radius-md)',
+                        background: 'var(--bg-subtle)',
+                        border: '1px solid var(--line-strong)',
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: '10px',
+                      }}
+                    >
+                      <strong>
+                        Pratinjau Impor: {excelPreview.questions.length} soal valid siap disimpan
+                        {excelPreview.isSkd
+                          ? ` (Format SKD: TWK ${excelPreview.counts.TWK}, TIU ${excelPreview.counts.TIU}, TKP ${excelPreview.counts.TKP})`
+                          : ''}
+                      </strong>
+                      {excelPreview.errors.length > 0 && (
+                        <ul style={{ color: 'var(--crimson)', fontSize: '13px' }}>
+                          {excelPreview.errors.slice(0, 8).map((er) => (
+                            <li key={er}>• {er}</li>
+                          ))}
+                        </ul>
+                      )}
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn btn-accent btn-sm"
+                          disabled={importingExcel || excelPreview.questions.length === 0}
+                          onClick={handleConfirmExcelImport}
+                        >
+                          {importingExcel
+                            ? 'Mengimpor...'
+                            : `Simpan ${excelPreview.questions.length} Soal`}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-subtle btn-sm"
+                          onClick={() => setExcelPreview(null)}
+                        >
+                          Batal
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </section>
+
+                {/* Manual Question Editor Card */}
+                <AnimatePresence>
+                  {editingQuestion && (
+                    <motion.form
+                      initial={{ opacity: 0, y: -10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, y: -10 }}
+                      onSubmit={handleSaveQuestion}
+                      className="ws-panel ws-panel-strong"
+                      style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
+                        <h3 style={{ fontSize: '18px', fontWeight: 800 }}>
+                          {editingQuestion.id ? 'Edit Butir Soal' : 'Tambah Butir Soal Baru'}
+                        </h3>
+                        <button
+                          type="button"
+                          className="btn btn-subtle btn-sm"
+                          onClick={() => setEditingQuestion(null)}
+                        >
+                          <X size={15} /> Tutup
+                        </button>
+                      </div>
+
+                      <div className="adm-q-meta-grid">
+                        <div className="field">
+                          <label className="field-label">Kode Subtes</label>
+                          <input
+                            className="input mono"
+                            placeholder="TWK / TIU / TKP"
+                            value={editingQuestion.subtest}
+                            onChange={(e) =>
+                              setEditingQuestion({
+                                ...editingQuestion,
+                                subtest: e.target.value.toUpperCase(),
+                              })
+                            }
+                            required
+                          />
+                        </div>
+                        <div className="field field-topic">
+                          <label className="field-label">Topik Materi (Opsional)</label>
+                          <input
+                            className="input"
+                            placeholder="Contoh: Silogisme / Pelayanan Publik"
+                            value={editingQuestion.topic || ''}
+                            onChange={(e) =>
+                              setEditingQuestion({ ...editingQuestion, topic: e.target.value })
+                            }
+                          />
+                        </div>
+                        <div className="field">
+                          <label className="field-label">Bobot Poin</label>
+                          <input
+                            type="number"
+                            min="1"
+                            className="input mono"
+                            value={editingQuestion.key.weight}
+                            onChange={(e) =>
+                              setEditingQuestion({
+                                ...editingQuestion,
+                                key: { ...editingQuestion.key, weight: Number(e.target.value) || 5 },
+                              })
+                            }
+                          />
+                        </div>
+                      </div>
+
+                      <div className="field">
+                        <label className="field-label">Naskah Pertanyaan</label>
+                        <textarea
+                          className="textarea"
+                          placeholder="Tulis teks pertanyaan lengkap di sini..."
+                          value={editingQuestion.body}
+                          onChange={(e) =>
+                            setEditingQuestion({ ...editingQuestion, body: e.target.value })
+                          }
+                          required
+                        />
+                      </div>
+
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <span className="field-label">
+                          Pilihan Jawaban{' '}
+                          {activeBank.scoring_mode === 'skd' &&
+                          editingQuestion.subtest.trim().toUpperCase() === 'TKP'
+                            ? '(Isi Bobot 1–5 untuk tiap opsi TKP)'
+                            : '(Ketuk huruf A–E untuk menetapkan kunci jawaban)'}
+                        </span>
+
+                        {[0, 1, 2, 3, 4].map((idx) => {
+                          const letter = String.fromCharCode(65 + idx);
+                          const isTkp =
+                            activeBank.scoring_mode === 'skd' &&
+                            editingQuestion.subtest.trim().toUpperCase() === 'TKP';
+                          return (
+                            <div key={letter} className="adm-opt-row">
+                              {!isTkp ? (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setEditingQuestion({
+                                      ...editingQuestion,
+                                      key: { ...editingQuestion.key, correct_index: idx },
+                                    })
+                                  }
+                                  className={`btn btn-sm mono ${
+                                    editingQuestion.key.correct_index === idx
+                                      ? 'btn-accent'
+                                      : 'btn-subtle'
+                                  }`}
+                                  style={{ width: '40px', flexShrink: 0 }}
+                                  title={`Jadikan ${letter} sebagai kunci jawaban`}
+                                >
+                                  {letter}
+                                </button>
+                              ) : (
+                                <span
+                                  className="tag tag-neutral mono"
+                                  style={{ width: '36px', justifyContent: 'center', flexShrink: 0 }}
+                                >
+                                  {letter}
+                                </span>
+                              )}
+
+                              <input
+                                className="input"
+                                style={{ flex: 1, minWidth: '180px' }}
+                                placeholder={`Teks pilihan ${letter}${idx === 4 ? ' (opsional)' : ''}`}
+                                value={editingQuestion.options[idx] || ''}
+                                onChange={(e) => {
+                                  const nextOpts = [...editingQuestion.options];
+                                  nextOpts[idx] = e.target.value;
+                                  setEditingQuestion({ ...editingQuestion, options: nextOpts });
+                                }}
+                                required={idx < 2}
+                              />
+
+                              {isTkp && (
+                                <select
+                                  className="select mono adm-tkp-score"
+                                  style={{ width: '104px', flexShrink: 0 }}
+                                  value={editingQuestion.key.option_scores?.[idx] ?? 1}
+                                  onChange={(e) => {
+                                    const scores = [
+                                      ...(editingQuestion.key.option_scores || [1, 2, 3, 4, 5]),
+                                    ];
+                                    scores[idx] = Number(e.target.value);
+                                    setEditingQuestion({
+                                      ...editingQuestion,
+                                      key: { ...editingQuestion.key, option_scores: scores },
+                                    });
+                                  }}
+                                >
+                                  {[5, 4, 3, 2, 1].map((pt) => (
+                                    <option key={pt} value={pt}>
+                                      Skor {pt}
+                                    </option>
+                                  ))}
+                                </select>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+
+                      <div className="field">
+                        <label className="field-label">Pembahasan / Penjelasan Konsep</label>
+                        <textarea
+                          className="textarea"
+                          placeholder="Jelaskan alasan jawaban benar agar peserta dapat belajar saat meninjau hasil..."
+                          value={editingQuestion.key.explanation || ''}
+                          onChange={(e) =>
+                            setEditingQuestion({
+                              ...editingQuestion,
+                              key: { ...editingQuestion.key, explanation: e.target.value },
+                            })
+                          }
+                        />
+                      </div>
+
+                      <div>
+                        <button type="submit" className="btn btn-primary" style={{ width: '100%' }}>
+                          <Check size={16} /> Simpan Butir Soal
+                        </button>
+                      </div>
+                    </motion.form>
+                  )}
+                </AnimatePresence>
+
+                {/* Existing Questions List */}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  {bankQuestions.length === 0 ? (
+                    <div className="ws-panel" style={{ textAlign: 'center', padding: '32px 20px' }}>
+                      <p style={{ color: 'var(--ink-secondary)' }}>
+                        Paket ini belum memiliki soal. Tambahkan manual atau unggah file Excel di
+                        atas.
+                      </p>
+                    </div>
+                  ) : (
+                    bankQuestions.map((q, idx) => (
+                      <article key={q.id} className="ws-panel" style={{ padding: '16px 18px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px', flexWrap: 'wrap' }}>
+                          <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span className="tag tag-neutral mono">#{idx + 1}</span>
+                            <span className="tag tag-cobalt mono">{q.subtest}</span>
+                            {q.topic && (
+                              <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
+                                {q.topic}
+                              </span>
+                            )}
+                            <span className="tag tag-emerald mono">
+                              Kunci: {String.fromCharCode(65 + (q.key?.correct_index ?? 0))}
+                            </span>
+                          </div>
+
+                          <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
+                            <button
+                              type="button"
+                              className="btn btn-subtle btn-sm"
+                              onClick={() => {
+                                const padded = [...(q.options || [])];
+                                while (padded.length < 5) padded.push('');
+                                setEditingQuestion({
+                                  ...q,
+                                  options: padded,
+                                  key: {
+                                    correct_index: q.key?.correct_index ?? 0,
+                                    option_scores: q.key?.option_scores || [1, 2, 3, 4, 5],
+                                    weight: q.key?.weight ?? 5,
+                                    explanation: q.key?.explanation ?? '',
+                                  },
+                                });
+                              }}
+                              aria-label="Edit soal ini"
+                            >
+                              <Edit3 size={14} />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={async () => {
+                                const ok = await confirm({
+                                  title: `Hapus Soal Nomor ${idx + 1}?`,
+                                  description: 'Butir soal ini akan dihapus dari paket tryout.',
+                                  confirmLabel: 'Hapus',
+                                  tone: 'danger',
+                                });
+                                if (!ok) return;
+                                await adminDeleteQuestion(q.id);
+                                notify.success('Soal dihapus.');
+                                await loadBankQuestions(activeBank.id);
+                                await loadTryouts();
+                              }}
+                              aria-label="Hapus soal ini"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+
+                        <p style={{ fontWeight: 600, fontSize: '14.5px', marginTop: '10px' }}>{q.body}</p>
+                        {q.key?.explanation && (
+                          <p style={{ marginTop: '6px', fontSize: '13px', color: 'var(--ink-secondary)' }}>
+                            <strong>Pembahasan:</strong> {q.key.explanation}
+                          </p>
+                        )}
+                      </article>
+                    ))
+                  )}
+                </div>
+              </div>
+            )}
+          </>
+        )}
+
+        {/* ====================================================================
+            TAB 2: VOUCHER GENERATOR & LIST
+           ==================================================================== */}
+        {tab === 'vouchers' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <form className="ws-panel ws-panel-strong" onSubmit={handleCreateVouchers}>
+              <h2 style={{ fontSize: '20px', fontWeight: 800, marginBottom: '14px' }}>
+                Generator Kode Voucher Akses
+              </h2>
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
+                  gap: '14px',
+                }}
+              >
+                <div className="field">
+                  <label className="field-label">Jumlah Kode</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="100"
+                    className="input mono"
+                    value={vForm.count}
+                    onChange={(e) => setVForm({ ...vForm, count: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label">Cakupan Kategori</label>
+                  <select
+                    className="select"
+                    value={vForm.scope}
+                    onChange={(e) => setVForm({ ...vForm, scope: e.target.value })}
+                  >
+                    <option value="all">Semua Kategori (All-Access)</option>
+                    {CATEGORIES.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="field">
+                  <label className="field-label">Masa Aktif (Hari)</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="1095"
+                    className="input mono"
+                    value={vForm.days}
+                    onChange={(e) => setVForm({ ...vForm, days: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="field">
+                  <label className="field-label">Kuota Peserta / Kode</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="1000"
+                    className="input mono"
+                    value={vForm.maxUses}
+                    onChange={(e) => setVForm({ ...vForm, maxUses: e.target.value })}
+                    required
+                  />
+                </div>
+                <div className="field" style={{ gridColumn: '1 / -1' }}>
+                  <label className="field-label">Catatan Pesanan / Nama Pembeli (Opsional)</label>
+                  <input
+                    className="input"
+                    placeholder="Contoh: Batch Bimbel Intensif Oktober / Pembeli WA"
+                    value={vForm.note}
+                    onChange={(e) => setVForm({ ...vForm, note: e.target.value })}
+                  />
+                </div>
+              </div>
+
+              <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>Durasi cepat:</span>
+                  {[30, 90, 180, 365].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      className="btn btn-subtle btn-sm"
+                      onClick={() => setVForm({ ...vForm, days: d })}
+                    >
+                      {d}h
+                    </button>
+                  ))}
+                </div>
+                <button type="submit" className="btn btn-accent" disabled={creatingVouchers}>
+                  <Ticket size={15} /> {creatingVouchers ? 'Membuat...' : 'Buat Kode Voucher'}
+                </button>
+              </div>
+            </form>
+
+            {freshCodes.length > 0 && (
+              <div className="ws-panel" style={{ background: 'var(--bg-subtle)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px', flexWrap: 'wrap' }}>
+                  <strong>Kode Baru Dibuat ({freshCodes.length})</strong>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={async () => {
+                      const ok = await copyClipboard(freshCodes.map((c) => c.code).join('\n'));
+                      if (ok) notify.success('Seluruh kode baru disalin ke clipboard.');
+                    }}
+                  >
+                    <Copy size={14} /> Salin Semua
+                  </button>
+                </div>
+                <pre className="mono" style={{ margin: 0, fontSize: '14px', whiteSpace: 'pre-wrap' }}>
+                  {freshCodes.map((c) => c.code).join('\n')}
+                </pre>
+              </div>
+            )}
+
+            {/* Desktop Voucher Table */}
+            <div className="ws-table-wrap adm-desktop-table">
+              <table className="ws-table">
+                <thead>
+                  <tr>
+                    <th>Kode Voucher</th>
+                    <th>Cakupan</th>
+                    <th>Durasi</th>
+                    <th>Pemakaian</th>
+                    <th>Catatan</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {vouchers.map((v) => (
+                    <tr key={v.id}>
+                      <td className="mono" style={{ fontWeight: 800 }}>
+                        {v.code}
+                      </td>
+                      <td>{scopeLabel(v.scope)}</td>
+                      <td className="mono">{v.duration_days} hari</td>
+                      <td>
+                        <span
+                          className={`tag mono ${
+                            v.used_count >= v.max_uses ? 'tag-neutral' : 'tag-emerald'
+                          }`}
+                        >
+                          {v.used_count} / {v.max_uses} peserta
+                        </span>
+                      </td>
+                      <td style={{ color: 'var(--ink-secondary)' }}>{v.note || '-'}</td>
+                      <td>
+                        <div style={{ display: 'flex', gap: '6px' }}>
+                          <button
+                            type="button"
+                            className="btn btn-subtle btn-sm"
+                            onClick={() => handleCopyVoucherMsg(v)}
+                          >
+                            <Copy size={13} /> Pesan WA
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-danger btn-sm"
+                            aria-label="Hapus voucher"
+                            onClick={() => handleRemoveVoucher(v)}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Voucher Cards */}
+            <div className="adm-mobile-cards">
+              {vouchers.map((v) => (
+                <article key={v.id} className="adm-m-card">
+                  <div className="adm-m-card-top">
+                    <strong className="mono" style={{ fontSize: '16px', letterSpacing: '0.04em' }}>
+                      {v.code}
+                    </strong>
+                    <span
+                      className={`tag mono ${
+                        v.used_count >= v.max_uses ? 'tag-neutral' : 'tag-emerald'
+                      }`}
+                    >
+                      {v.used_count}/{v.max_uses} peserta
+                    </span>
+                  </div>
+
+                  <div className="adm-m-meta">
+                    <span>{scopeLabel(v.scope)}</span>
+                    <span>•</span>
+                    <span className="mono">{v.duration_days} hari</span>
+                  </div>
+
+                  {v.note && (
+                    <p style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>{v.note}</p>
+                  )}
+
+                  <div className="adm-m-actions">
+                    <button
+                      type="button"
+                      className="btn btn-subtle btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={async () => {
+                        if (await copyClipboard(v.code)) notify.success('Kode disalin.');
+                      }}
+                    >
+                      <Copy size={13} /> Salin Kode
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      style={{ flex: 1 }}
+                      onClick={() => handleCopyVoucherMsg(v)}
+                    >
+                      <Copy size={13} /> Pesan WA
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-danger btn-sm"
+                      aria-label="Hapus voucher"
+                      onClick={() => handleRemoveVoucher(v)}
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* ====================================================================
+            TAB 3: RESULTS & EXCEL EXPORT
+           ==================================================================== */}
+        {tab === 'results' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div className="adm-toolbar-row">
+              <div>
+                <h2 style={{ fontSize: '21px', fontWeight: 800 }}>Rekap Hasil & Peringkat Peserta</h2>
+                <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
+                  File Excel diunduh tanpa alamat email peserta sehingga aman dibagikan ke grup belajar.
+                </p>
+              </div>
+
+              <div className="adm-toolbar-controls" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <select
+                  className="select"
+                  value={selectedResultTryout}
+                  onChange={(e) => setSelectedResultTryout(e.target.value)}
+                  style={{ width: 'auto' }}
+                >
+                  <option value="">Semua Paket Tryout</option>
+                  {tryouts.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </select>
+
+                {resultRows.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn btn-accent"
+                    onClick={() => {
+                      const title =
+                        tryouts.find((t) => t.id === selectedResultTryout)?.title || 'Semua-Tryout';
+                      exportLeaderboardToExcel(title, resultRows, passingGrades);
+                      notify.success('Rekap Excel berhasil diunduh.');
+                    }}
+                  >
+                    <FileSpreadsheet size={16} /> Unduh Excel (.xlsx)
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {resultRows.length === 0 ? (
+              <div className="ws-panel">Belum ada hasil pengerjaan untuk filter ini.</div>
+            ) : (
+              <>
+                <div className="ws-table-wrap adm-desktop-table">
+                  <table className="ws-table">
+                    <thead>
+                      <tr>
+                        <th>#</th>
+                        <th>Nama Peserta</th>
+                        <th>Paket</th>
+                        <th>Skor</th>
+                        <th>Durasi (Mnt)</th>
+                        <th>Waktu Selesai</th>
+                        <th>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {resultRows.map((r, i) => (
+                        <tr key={r.attempt_id}>
+                          <td className="mono">#{i + 1}</td>
+                          <td>
+                            <strong>{r.full_name}</strong>
+                          </td>
+                          <td>{r.tryout_title}</td>
+                          <td className="mono" style={{ fontWeight: 800 }}>
+                            {r.score}
+                          </td>
+                          <td className="mono">
+                            {r.duration_seconds ? Math.round((r.duration_seconds / 60) * 10) / 10 : '-'}
+                          </td>
+                          <td style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>
+                            {new Date(r.finished_at).toLocaleString('id-ID')}
+                          </td>
+                          <td>
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              aria-label="Hapus hasil ujian ini"
+                              onClick={() => handleRemoveResult(r)}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Mobile Result Cards */}
+                <div className="adm-mobile-cards">
+                  {resultRows.map((r, i) => (
+                    <article key={r.attempt_id} className="adm-m-card">
+                      <div className="adm-m-card-top">
+                        <div>
+                          <span className="tag tag-neutral mono" style={{ marginBottom: '4px' }}>
+                            PERINGKAT #{i + 1}
+                          </span>
+                          <strong style={{ display: 'block', fontSize: '16px' }}>
+                            {r.full_name}
+                          </strong>
+                        </div>
+                        <div style={{ textAlign: 'right' }}>
+                          <span style={{ fontSize: '11px', color: 'var(--ink-muted)', display: 'block' }}>
+                            SKOR
+                          </span>
+                          <strong className="mono" style={{ fontSize: '22px' }}>
+                            {r.score}
+                          </strong>
+                        </div>
+                      </div>
+
+                      <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
+                        {r.tryout_title}
+                      </p>
+
+                      <div className="adm-m-actions" style={{ justifyContent: 'space-between' }}>
+                        <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+                          {r.duration_seconds
+                            ? `${Math.round((r.duration_seconds / 60) * 10) / 10} mnt · `
+                            : ''}
+                          {new Date(r.finished_at).toLocaleDateString('id-ID')}
+                        </span>
+                        <button
+                          type="button"
+                          className="btn btn-danger btn-sm"
+                          onClick={() => handleRemoveResult(r)}
+                        >
+                          <Trash2 size={14} /> Hapus
+                        </button>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {/* ====================================================================
+            TAB 4: STUDENTS DIRECTORY
+           ==================================================================== */}
+        {tab === 'students' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+            <div className="adm-toolbar-row">
+              <div>
+                <h2 style={{ fontSize: '21px', fontWeight: 800 }}>Direktori Akun Peserta</h2>
+                <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
+                  Cari nama atau email peserta terdaftar beserta kategori formasi yang mereka gunakan.
+                </p>
+              </div>
+              <div className="adm-toolbar-controls">
+                <input
+                  type="search"
+                  className="input"
+                  placeholder="Cari nama atau email..."
+                  aria-label="Cari peserta"
+                  value={studentQuery}
+                  onChange={(e) => setStudentQuery(e.target.value)}
+                  style={{ maxWidth: '300px' }}
+                />
+              </div>
+            </div>
+
+            {/* Desktop Students Table */}
+            <div className="ws-table-wrap adm-desktop-table">
+              <table className="ws-table">
+                <thead>
+                  <tr>
+                    <th>Nama Lengkap</th>
+                    <th>Email</th>
+                    <th>Peran</th>
+                    <th>Formasi SKD</th>
+                    <th>Target</th>
+                    <th>Terdaftar</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {students.map((s) => (
+                    <tr key={s.id}>
+                      <td>
+                        <strong>{s.full_name || '-'}</strong>
+                      </td>
+                      <td className="mono" style={{ fontSize: '13px' }}>
+                        {s.email}
+                      </td>
+                      <td>
+                        <span
+                          className={`tag ${
+                            s.role === 'admin'
+                              ? 'tag-accent'
+                              : s.role === 'coadmin'
+                              ? 'tag-cobalt'
+                              : 'tag-neutral'
+                          }`}
+                        >
+                          {s.role}
+                        </span>
+                      </td>
+                      <td style={{ textTransform: 'capitalize' }}>{s.formation_type || 'umum'}</td>
+                      <td className="mono" style={{ textTransform: 'uppercase' }}>
+                        {s.target_exam || 'cpns'}
+                      </td>
+                      <td style={{ color: 'var(--ink-muted)', fontSize: '13px' }}>
+                        {s.created_at
+                          ? new Date(s.created_at).toLocaleDateString('id-ID')
+                          : '-'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile Student Cards */}
+            <div className="adm-mobile-cards">
+              {students.map((s) => (
+                <article key={s.id} className="adm-m-card">
+                  <div className="adm-m-card-top">
+                    <div style={{ minWidth: 0 }}>
+                      <strong style={{ fontSize: '16px', display: 'block' }}>
+                        {s.full_name || '-'}
+                      </strong>
+                      <span
+                        className="mono"
+                        style={{
+                          fontSize: '12.5px',
+                          color: 'var(--ink-secondary)',
+                          wordBreak: 'break-all',
+                        }}
+                      >
+                        {s.email}
+                      </span>
+                    </div>
+                    <span
+                      className={`tag ${
+                        s.role === 'admin'
+                          ? 'tag-accent'
+                          : s.role === 'coadmin'
+                          ? 'tag-cobalt'
+                          : 'tag-neutral'
+                      }`}
+                    >
+                      {s.role}
+                    </span>
+                  </div>
+
+                  <div className="adm-m-meta">
+                    <span className="tag tag-cobalt mono">
+                      {(s.target_exam || 'cpns').toUpperCase()}
+                    </span>
+                    <span style={{ textTransform: 'capitalize' }}>
+                      Formasi {s.formation_type || 'umum'}
+                    </span>
+                    {s.created_at && (
+                      <>
+                        <span>•</span>
+                        <span>Daftar {new Date(s.created_at).toLocaleDateString('id-ID')}</span>
+                      </>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>
+          </div>
+        )}
+      </main>
+    </div>
+  );
+}

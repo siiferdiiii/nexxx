@@ -1,0 +1,1165 @@
+import { supabase, isSupabaseConfigured } from './supabase.js';
+import { createInitialDemoState } from './demoSeed.js';
+import { DEFAULT_PASSING_GRADES, gradeQuestionsLocally } from './scoring.js';
+
+const DEMO_STORAGE_KEY = 'nxr_v2_demo_store';
+const DEMO_FORCE_KEY = 'nxr_v2_force_demo';
+
+const authListeners = new Set();
+
+function readDemoStore() {
+  try {
+    const raw = localStorage.getItem(DEMO_STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.version === 2) return parsed;
+    }
+  } catch {
+    // fallback ke seed awal jika storage rusak
+  }
+  const fresh = createInitialDemoState();
+  writeDemoStore(fresh);
+  return fresh;
+}
+
+function writeDemoStore(store) {
+  try {
+    localStorage.setItem(DEMO_STORAGE_KEY, JSON.stringify(store));
+  } catch {
+    // abaikan jika quota penuh
+  }
+}
+
+export function isDemoModeActive() {
+  if (!isSupabaseConfigured) return true;
+  try {
+    return localStorage.getItem(DEMO_FORCE_KEY) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function setForceDemoMode(flag) {
+  try {
+    if (flag) localStorage.setItem(DEMO_FORCE_KEY, '1');
+    else localStorage.removeItem(DEMO_FORCE_KEY);
+  } catch {
+    // abaikan
+  }
+  emitDemoAuth();
+}
+
+function getDemoSession(store = readDemoStore()) {
+  if (!store.currentUserId) return null;
+  const userProfile = store.profiles.find((p) => p.id === store.currentUserId);
+  if (!userProfile) return null;
+  return {
+    isDemo: true,
+    user: {
+      id: userProfile.id,
+      email: userProfile.email,
+    },
+    profile: userProfile,
+  };
+}
+
+function emitDemoAuth() {
+  const session = isDemoModeActive() ? getDemoSession() : null;
+  authListeners.forEach((cb) => cb(session));
+}
+
+function uid(prefix = 'id') {
+  return `${prefix}-${Math.random().toString(36).slice(2, 10)}-${Date.now().toString(36)}`;
+}
+
+// ============================================================================
+// AUTH & SESSION API
+// ============================================================================
+export async function getInitialSession() {
+  if (isDemoModeActive()) {
+    return getDemoSession();
+  }
+  const { data } = await supabase.auth.getSession();
+  return data.session;
+}
+
+export function subscribeAuth(callback) {
+  authListeners.add(callback);
+  let supaSub = null;
+  if (isSupabaseConfigured) {
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!isDemoModeActive()) callback(session);
+    });
+    supaSub = data.subscription;
+  }
+  return () => {
+    authListeners.delete(callback);
+    if (supaSub) supaSub.unsubscribe();
+  };
+}
+
+export async function signIn({ email, password }) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const cleanEmail = email.trim().toLowerCase();
+    let user = store.profiles.find((p) => p.email.toLowerCase() === cleanEmail);
+    if (!user) {
+      throw new Error(
+        'Akun tidak ditemukan di penyimpanan lokal. Klik "Masuk Instan" atau daftar akun baru.'
+      );
+    }
+    user.last_sign_in_at = new Date().toISOString();
+    store.currentUserId = user.id;
+    writeDemoStore(store);
+    emitDemoAuth();
+    return getDemoSession(store);
+  }
+
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim(),
+    password,
+  });
+  if (error) {
+    const msg = error.message || '';
+    if (/email not confirmed/i.test(msg)) {
+      throw new Error('Email belum diverifikasi. Periksa kotak masuk atau folder spam kamu.');
+    }
+    if (/invalid login credentials/i.test(msg)) {
+      throw new Error('Email atau kata sandi tidak sesuai.');
+    }
+    throw new Error(msg);
+  }
+  return data.session;
+}
+
+export async function signUp({ fullName, email, password }) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const cleanEmail = email.trim().toLowerCase();
+    if (store.profiles.some((p) => p.email.toLowerCase() === cleanEmail)) {
+      throw new Error('Email ini sudah terdaftar di mode lokal. Silakan langsung masuk.');
+    }
+    const newProfile = {
+      id: uid('usr'),
+      email: cleanEmail,
+      full_name: fullName.trim(),
+      role: 'student',
+      formation_type: 'umum',
+      target_exam: 'cpns',
+      created_at: new Date().toISOString(),
+      last_sign_in_at: new Date().toISOString(),
+    };
+    store.profiles.unshift(newProfile);
+    store.currentUserId = newProfile.id;
+    writeDemoStore(store);
+    emitDemoAuth();
+    return { session: getDemoSession(store), requiresVerification: false };
+  }
+
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim(),
+    password,
+    options: { data: { full_name: fullName.trim() } },
+  });
+  if (error) throw new Error(error.message);
+  return { session: data.session, requiresVerification: !data.session };
+}
+
+export async function quickDemoLogin(role = 'student') {
+  if (isSupabaseConfigured) setForceDemoMode(true);
+  const store = readDemoStore();
+  const targetId = role === 'admin' ? 'demo-admin' : 'demo-student';
+  let user = store.profiles.find((p) => p.id === targetId);
+  if (!user) {
+    const fresh = createInitialDemoState();
+    user = fresh.profiles.find((p) => p.id === targetId);
+    store.profiles.push(user);
+  }
+  user.last_sign_in_at = new Date().toISOString();
+  store.currentUserId = user.id;
+  writeDemoStore(store);
+  emitDemoAuth();
+  return getDemoSession(store);
+}
+
+export async function resetDemoDatabase() {
+  const current = readDemoStore().currentUserId || 'demo-student';
+  const fresh = createInitialDemoState();
+  fresh.currentUserId = current;
+  writeDemoStore(fresh);
+  emitDemoAuth();
+  return getDemoSession(fresh);
+}
+
+export async function signOut() {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    store.currentUserId = null;
+    writeDemoStore(store);
+    setForceDemoMode(false);
+    emitDemoAuth();
+    return;
+  }
+  await supabase.auth.signOut();
+}
+
+// ============================================================================
+// PROFILE & PASSING GRADES
+// ============================================================================
+export async function fetchMyProfile(userId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return (
+      store.profiles.find((p) => p.id === userId) || {
+        id: userId,
+        email: 'peserta@nexora.id',
+        full_name: 'Peserta Nexora',
+        role: 'student',
+        formation_type: 'umum',
+        target_exam: 'cpns',
+      }
+    );
+  }
+
+  const { data, error } = await supabase
+    .from('profiles')
+    .select('*')
+    .eq('id', userId)
+    .single();
+  if (error) {
+    return {
+      id: userId,
+      email: '',
+      full_name: 'Peserta',
+      role: 'student',
+      formation_type: 'umum',
+      target_exam: 'cpns',
+    };
+  }
+  return data;
+}
+
+export async function updateMyProfile({ userId, fullName, formationType, targetExam }) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const idx = store.profiles.findIndex((p) => p.id === userId);
+    if (idx < 0) throw new Error('Profil tidak ditemukan.');
+    store.profiles[idx] = {
+      ...store.profiles[idx],
+      full_name: fullName.trim(),
+      formation_type: formationType || store.profiles[idx].formation_type,
+      target_exam: targetExam || store.profiles[idx].target_exam,
+    };
+    writeDemoStore(store);
+    return store.profiles[idx];
+  }
+
+  const { data, error } = await supabase.rpc('update_my_profile', {
+    p_full_name: fullName.trim(),
+    p_formation_type: formationType,
+    p_target_exam: targetExam,
+  });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function fetchPassingGrades() {
+  if (isDemoModeActive()) {
+    return DEFAULT_PASSING_GRADES;
+  }
+  const { data, error } = await supabase
+    .from('passing_grades')
+    .select('*')
+    .order('sort_order', { ascending: true });
+  if (error || !data || data.length === 0) return DEFAULT_PASSING_GRADES;
+  return Object.fromEntries(data.map((r) => [r.formation_type, r]));
+}
+
+// ============================================================================
+// STUDENT CATALOG, ATTEMPTS & VOUCHERS
+// ============================================================================
+function isTryoutUnlockedDemo(store, userId, tryout) {
+  if (tryout.is_free) return true;
+  const user = store.profiles.find((p) => p.id === userId);
+  if (user && (user.role === 'admin' || user.role === 'coadmin')) return true;
+  const now = Date.now();
+  return store.entitlements.some(
+    (e) =>
+      e.user_id === userId &&
+      new Date(e.expires_at).getTime() > now &&
+      (e.scope === 'all' || e.scope === tryout.category)
+  );
+}
+
+export async function fetchCatalog(userId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return store.tryouts
+      .filter((t) => t.is_published)
+      .map((t) => {
+        const qCount = store.questions.filter((q) => q.tryout_id === t.id).length;
+        const userDone = store.attempts.filter(
+          (a) => a.tryout_id === t.id && a.user_id === userId && a.finished_at
+        );
+        const best = userDone.length ? Math.max(...userDone.map((a) => a.score)) : null;
+        return {
+          ...t,
+          question_count: qCount,
+          unlocked: isTryoutUnlockedDemo(store, userId, t),
+          best_score: best,
+          attempt_count: userDone.length,
+        };
+      });
+  }
+
+  const { data, error } = await supabase.rpc('list_catalog');
+  if (error) throw new Error(error.message);
+  return (data || []).map((t) => ({
+    ...t,
+    question_count: Number(t.question_count || 0),
+    attempt_count: Number(t.attempt_count || 0),
+  }));
+}
+
+export async function fetchEntitlements(userId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const now = Date.now();
+    return store.entitlements
+      .filter((e) => e.user_id === userId && new Date(e.expires_at).getTime() > now)
+      .sort((a, b) => new Date(b.expires_at) - new Date(a.expires_at));
+  }
+
+  const { data, error } = await supabase
+    .from('user_entitlements')
+    .select('*')
+    .eq('user_id', userId)
+    .gt('expires_at', new Date().toISOString())
+    .order('expires_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+export async function redeemVoucher(userId, code) {
+  const clean = String(code || '').trim().toUpperCase();
+  if (!clean) throw new Error('Masukkan kode voucher terlebih dahulu.');
+
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const voucher = store.vouchers.find((v) => v.code.toUpperCase() === clean);
+    if (!voucher) {
+      return { ok: false, message: 'Kode voucher tidak ditemukan. Coba gunakan NXR-CPNS-2026 atau NXR-ALL-VIP.' };
+    }
+    if (store.redemptions.some((r) => r.voucher_id === voucher.id && r.user_id === userId)) {
+      return { ok: false, message: 'Kamu sudah pernah menukarkan kode voucher ini.' };
+    }
+    if (voucher.used_count >= voucher.max_uses) {
+      return { ok: false, message: 'Kuota pemakaian kode voucher ini sudah penuh.' };
+    }
+
+    voucher.used_count += 1;
+    store.redemptions.push({
+      id: uid('red'),
+      voucher_id: voucher.id,
+      user_id: userId,
+      redeemed_at: new Date().toISOString(),
+    });
+
+    const existing = store.entitlements.find(
+      (e) => e.user_id === userId && e.scope === voucher.scope
+    );
+    const baseMs = existing
+      ? Math.max(Date.now(), new Date(existing.expires_at).getTime())
+      : Date.now();
+    const nextExp = new Date(baseMs + voucher.duration_days * 86400000).toISOString();
+
+    if (existing) {
+      existing.expires_at = nextExp;
+    } else {
+      store.entitlements.push({
+        id: uid('ent'),
+        user_id: userId,
+        scope: voucher.scope,
+        expires_at: nextExp,
+      });
+    }
+    writeDemoStore(store);
+    return {
+      ok: true,
+      scope: voucher.scope,
+      duration_days: voucher.duration_days,
+      expires_at: nextExp,
+    };
+  }
+
+  const { data, error } = await supabase.rpc('redeem_voucher', { p_code: clean });
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function fetchMyAttempts(userId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return store.attempts
+      .filter((a) => a.user_id === userId && a.finished_at)
+      .sort((a, b) => new Date(b.finished_at) - new Date(a.finished_at))
+      .map((a) => {
+        const t = store.tryouts.find((x) => x.id === a.tryout_id);
+        return {
+          ...a,
+          tryouts: t
+            ? { title: t.title, category: t.category, scoring_mode: t.scoring_mode }
+            : { title: 'Paket Tryout', category: 'cpns', scoring_mode: 'standard' },
+        };
+      });
+  }
+
+  const { data, error } = await supabase
+    .from('attempts')
+    .select('*, tryouts(title, category, scoring_mode)')
+    .eq('user_id', userId)
+    .not('finished_at', 'is', null)
+    .order('finished_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+export async function checkOpenAttempts(userId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const openList = store.attempts
+      .filter((a) => a.user_id === userId && !a.finished_at)
+      .sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+
+    let activeAttempt = null;
+    let changed = false;
+    const now = Date.now();
+
+    for (const att of openList) {
+      if (new Date(att.ends_at).getTime() > now) {
+        if (!activeAttempt) activeAttempt = att;
+      } else {
+        const tryout = store.tryouts.find((t) => t.id === att.tryout_id);
+        const qs = store.questions.filter((q) => q.tryout_id === att.tryout_id);
+        if (tryout) {
+          const graded = gradeQuestionsLocally(tryout, qs, att.answers);
+          Object.assign(att, graded, {
+            finished_at: att.ends_at,
+            duration_seconds: Math.max(
+              1,
+              Math.round((new Date(att.ends_at) - new Date(att.started_at)) / 1000)
+            ),
+          });
+          changed = true;
+        }
+      }
+    }
+    if (changed) writeDemoStore(store);
+    return activeAttempt;
+  }
+
+  const { data: openList } = await supabase
+    .from('attempts')
+    .select('id, tryout_id, ends_at')
+    .eq('user_id', userId)
+    .is('finished_at', null)
+    .order('started_at', { ascending: false });
+
+  if (!openList || openList.length === 0) return null;
+  const nowRes = await supabase.rpc('server_now');
+  const now = nowRes.data ? new Date(nowRes.data).getTime() : Date.now();
+
+  let active = null;
+  for (const att of openList) {
+    if (new Date(att.ends_at).getTime() > now) {
+      if (!active) active = att;
+    } else {
+      await supabase.rpc('submit_attempt', { p_attempt_id: att.id });
+    }
+  }
+  return active;
+}
+
+export async function fetchLeaderboard(tryoutId = null) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const finished = store.attempts.filter(
+      (a) => a.finished_at && (!tryoutId || a.tryout_id === tryoutId)
+    );
+    const bestMap = new Map();
+    for (const a of finished) {
+      const key = `${a.user_id}:${a.tryout_id}`;
+      const cur = bestMap.get(key);
+      const dur = a.duration_seconds ?? 999999;
+      const curDur = cur?.duration_seconds ?? 999999;
+      if (!cur || a.score > cur.score || (a.score === cur.score && dur < curDur)) {
+        bestMap.set(key, a);
+      }
+    }
+
+    return [...bestMap.values()]
+      .sort(
+        (x, y) =>
+          y.score - x.score ||
+          (x.duration_seconds ?? 999999) - (y.duration_seconds ?? 999999)
+      )
+      .slice(0, 100)
+      .map((a) => {
+        const p = store.profiles.find((u) => u.id === a.user_id);
+        const t = store.tryouts.find((tr) => tr.id === a.tryout_id);
+        return {
+          attempt_id: a.id,
+          user_id: a.user_id,
+          full_name: p?.full_name || 'Peserta Nexora',
+          formation_type: p?.formation_type || 'umum',
+          tryout_id: a.tryout_id,
+          tryout_title: t?.title || 'Paket Tryout',
+          tryout_category: t?.category || 'cpns',
+          scoring_mode: t?.scoring_mode || 'standard',
+          score: a.score,
+          max_score: a.max_score,
+          correct_count: a.correct_count,
+          duration_seconds: a.duration_seconds || 0,
+          section_scores: a.section_scores,
+          finished_at: a.finished_at,
+        };
+      });
+  }
+
+  const { data, error } = await supabase.rpc('get_leaderboard', {
+    p_tryout_id: tryoutId || null,
+  });
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+// ============================================================================
+// CAT EXAM ENGINE API
+// ============================================================================
+export async function loadExamSession({ userId, tryoutId, reviewAttemptId = null }) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const tryout = store.tryouts.find((t) => t.id === tryoutId);
+    if (!tryout) throw new Error('Paket tryout tidak ditemukan.');
+
+    const rawQuestions = store.questions
+      .filter((q) => q.tryout_id === tryoutId)
+      .sort((a, b) => a.position - b.position);
+
+    const safeQuestions = rawQuestions.map(({ key, ...rest }) => rest);
+
+    if (reviewAttemptId) {
+      const att = store.attempts.find((a) => a.id === reviewAttemptId);
+      if (!att) throw new Error('Data hasil pengerjaan tidak ditemukan.');
+      const reviewMap = {};
+      rawQuestions.forEach((q) => {
+        reviewMap[q.id] = {
+          question_id: q.id,
+          subtest: q.subtest,
+          correct_index: q.key?.correct_index ?? 0,
+          option_scores: q.key?.option_scores ?? null,
+          weight: q.key?.weight ?? 5,
+          explanation: q.key?.explanation ?? '',
+        };
+      });
+      return {
+        tryout,
+        questions: safeQuestions,
+        attempt: att,
+        reviewMap,
+        serverOffsetMs: 0,
+      };
+    }
+
+    if (!isTryoutUnlockedDemo(store, userId, tryout)) {
+      throw new Error('Paket ini terkunci. Silakan tukarkan kode voucher terlebih dahulu.');
+    }
+
+    const now = Date.now();
+    let attempt = store.attempts.find(
+      (a) =>
+        a.user_id === userId &&
+        a.tryout_id === tryoutId &&
+        !a.finished_at &&
+        new Date(a.ends_at).getTime() > now
+    );
+
+    if (!attempt) {
+      attempt = {
+        id: uid('att'),
+        tryout_id: tryoutId,
+        user_id: userId,
+        started_at: new Date(now).toISOString(),
+        ends_at: new Date(now + tryout.duration_minutes * 60000).toISOString(),
+        finished_at: null,
+        answers: {},
+        flagged: [],
+        current_pos: 0,
+        score: 0,
+        max_score: 0,
+        correct_count: 0,
+        wrong_count: 0,
+        empty_count: 0,
+        section_scores: null,
+        duration_seconds: null,
+      };
+      store.attempts.push(attempt);
+      writeDemoStore(store);
+    }
+
+    return {
+      tryout,
+      questions: safeQuestions,
+      attempt,
+      reviewMap: {},
+      serverOffsetMs: 0,
+    };
+  }
+
+  // LIVE SUPABASE
+  const [tryoutRes, qsRes] = await Promise.all([
+    supabase.from('tryouts').select('*').eq('id', tryoutId).single(),
+    supabase
+      .from('questions')
+      .select('id, tryout_id, position, subtest, topic, body, options')
+      .eq('tryout_id', tryoutId)
+      .order('position', { ascending: true }),
+  ]);
+
+  if (tryoutRes.error) throw new Error(tryoutRes.error.message);
+  if (qsRes.error) throw new Error(qsRes.error.message);
+
+  if (reviewAttemptId) {
+    const [attRes, revRes] = await Promise.all([
+      supabase.from('attempts').select('*').eq('id', reviewAttemptId).single(),
+      supabase.rpc('get_attempt_review', { p_attempt_id: reviewAttemptId }),
+    ]);
+    if (attRes.error) throw new Error(attRes.error.message);
+    const reviewMap = {};
+    (revRes.data || []).forEach((r) => {
+      reviewMap[r.question_id] = r;
+    });
+    return {
+      tryout: tryoutRes.data,
+      questions: qsRes.data || [],
+      attempt: attRes.data,
+      reviewMap,
+      serverOffsetMs: 0,
+    };
+  }
+
+  const [startRes, nowRes] = await Promise.all([
+    supabase.rpc('start_or_resume_attempt', { p_tryout_id: tryoutId }),
+    supabase.rpc('server_now'),
+  ]);
+  if (startRes.error) throw new Error(startRes.error.message);
+  const serverOffsetMs = nowRes.data
+    ? new Date(nowRes.data).getTime() - Date.now()
+    : 0;
+
+  return {
+    tryout: tryoutRes.data,
+    questions: qsRes.data || [],
+    attempt: startRes.data,
+    reviewMap: {},
+    serverOffsetMs,
+  };
+}
+
+export async function saveExamProgress({ attemptId, answers, flagged, currentPos }) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const att = store.attempts.find((a) => a.id === attemptId);
+    if (!att || att.finished_at) return false;
+    att.answers = answers;
+    att.flagged = flagged;
+    att.current_pos = currentPos;
+    writeDemoStore(store);
+    return true;
+  }
+
+  const { error } = await supabase.rpc('save_attempt_state', {
+    p_attempt_id: attemptId,
+    p_answers: answers,
+    p_flagged: flagged,
+    p_current_pos: currentPos,
+  });
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export async function submitExamAttempt({ attemptId, answers, flagged }) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const att = store.attempts.find((a) => a.id === attemptId);
+    if (!att) throw new Error('Sesi ujian tidak ditemukan.');
+    if (answers) att.answers = answers;
+    if (flagged) att.flagged = flagged;
+
+    const tryout = store.tryouts.find((t) => t.id === att.tryout_id);
+    const qs = store.questions
+      .filter((q) => q.tryout_id === att.tryout_id)
+      .sort((a, b) => a.position - b.position);
+
+    if (!att.finished_at) {
+      const graded = gradeQuestionsLocally(tryout, qs, att.answers);
+      const finishMs = Math.min(Date.now(), new Date(att.ends_at).getTime());
+      Object.assign(att, graded, {
+        finished_at: new Date().toISOString(),
+        duration_seconds: Math.max(
+          1,
+          Math.round((finishMs - new Date(att.started_at).getTime()) / 1000)
+        ),
+      });
+      writeDemoStore(store);
+    }
+
+    const reviewMap = {};
+    qs.forEach((q) => {
+      reviewMap[q.id] = {
+        question_id: q.id,
+        subtest: q.subtest,
+        correct_index: q.key?.correct_index ?? 0,
+        option_scores: q.key?.option_scores ?? null,
+        weight: q.key?.weight ?? 5,
+        explanation: q.key?.explanation ?? '',
+      };
+    });
+
+    return { attempt: { ...att }, reviewMap };
+  }
+
+  await supabase.rpc('save_attempt_state', {
+    p_attempt_id: attemptId,
+    p_answers: answers,
+    p_flagged: flagged,
+    p_current_pos: 0,
+  });
+
+  const { data: finishedAtt, error } = await supabase.rpc('submit_attempt', {
+    p_attempt_id: attemptId,
+  });
+  if (error) throw new Error(error.message);
+
+  const revRes = await supabase.rpc('get_attempt_review', { p_attempt_id: attemptId });
+  const reviewMap = {};
+  (revRes.data || []).forEach((r) => {
+    reviewMap[r.question_id] = r;
+  });
+
+  return { attempt: finishedAtt, reviewMap };
+}
+
+// ============================================================================
+// ADMIN STUDIO API
+// ============================================================================
+export async function adminFetchTryouts() {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return store.tryouts.map((t) => ({
+      ...t,
+      question_count: store.questions.filter((q) => q.tryout_id === t.id).length,
+      attempt_count: store.attempts.filter((a) => a.tryout_id === t.id && a.finished_at).length,
+    }));
+  }
+
+  const { data, error } = await supabase
+    .from('tryouts')
+    .select('*, questions(count), attempts(count)')
+    .order('created_at', { ascending: false });
+  if (error) throw new Error(error.message);
+  return (data || []).map((t) => ({
+    ...t,
+    question_count: t.questions?.[0]?.count ?? 0,
+    attempt_count: t.attempts?.[0]?.count ?? 0,
+  }));
+}
+
+export async function adminSaveTryout(payload) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    if (payload.id) {
+      const idx = store.tryouts.findIndex((t) => t.id === payload.id);
+      if (idx < 0) throw new Error('Tryout tidak ditemukan.');
+      store.tryouts[idx] = { ...store.tryouts[idx], ...payload };
+      writeDemoStore(store);
+      return store.tryouts[idx];
+    }
+    const created = {
+      id: uid('to'),
+      title: payload.title.trim(),
+      subtitle: (payload.subtitle || '').trim(),
+      category: payload.category || 'cpns',
+      scoring_mode: payload.scoring_mode || 'skd',
+      difficulty: payload.difficulty || 'Sedang',
+      duration_minutes: Number(payload.duration_minutes) || 60,
+      is_free: Boolean(payload.is_free),
+      is_published: Boolean(payload.is_published),
+      created_at: new Date().toISOString(),
+    };
+    store.tryouts.unshift(created);
+    writeDemoStore(store);
+    return created;
+  }
+
+  const clean = {
+    title: payload.title.trim(),
+    subtitle: (payload.subtitle || '').trim(),
+    category: payload.category,
+    scoring_mode: payload.scoring_mode,
+    difficulty: payload.difficulty,
+    duration_minutes: Number(payload.duration_minutes),
+    is_free: Boolean(payload.is_free),
+    is_published: Boolean(payload.is_published),
+  };
+
+  if (payload.id) {
+    const { data, error } = await supabase
+      .from('tryouts')
+      .update(clean)
+      .eq('id', payload.id)
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  const { data, error } = await supabase
+    .from('tryouts')
+    .insert(clean)
+    .select('*')
+    .single();
+  if (error) throw new Error(error.message);
+  return data;
+}
+
+export async function adminDeleteTryout(tryoutId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    store.tryouts = store.tryouts.filter((t) => t.id !== tryoutId);
+    store.questions = store.questions.filter((q) => q.tryout_id !== tryoutId);
+    store.attempts = store.attempts.filter((a) => a.tryout_id !== tryoutId);
+    writeDemoStore(store);
+    return true;
+  }
+  const { error } = await supabase.from('tryouts').delete().eq('id', tryoutId);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export async function adminFetchQuestions(tryoutId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return store.questions
+      .filter((q) => q.tryout_id === tryoutId)
+      .sort((a, b) => a.position - b.position);
+  }
+
+  const { data, error } = await supabase
+    .from('questions')
+    .select('*, question_keys(*)')
+    .eq('tryout_id', tryoutId)
+    .order('position', { ascending: true });
+  if (error) throw new Error(error.message);
+
+  return (data || []).map((q) => {
+    const k = Array.isArray(q.question_keys) ? q.question_keys[0] : q.question_keys;
+    return {
+      id: q.id,
+      tryout_id: q.tryout_id,
+      position: q.position,
+      subtest: q.subtest,
+      topic: q.topic,
+      body: q.body,
+      options: q.options,
+      key: {
+        correct_index: k?.correct_index ?? 0,
+        option_scores: k?.option_scores ?? null,
+        weight: Number(k?.weight ?? 5),
+        explanation: k?.explanation ?? '',
+      },
+    };
+  });
+}
+
+export async function adminSaveQuestion(tryoutId, question) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const existingList = store.questions.filter((q) => q.tryout_id === tryoutId);
+    if (question.id) {
+      const idx = store.questions.findIndex((q) => q.id === question.id);
+      if (idx >= 0) {
+        store.questions[idx] = { ...store.questions[idx], ...question };
+        writeDemoStore(store);
+        return store.questions[idx];
+      }
+    }
+    const nextPos = existingList.length
+      ? Math.max(...existingList.map((q) => q.position)) + 1
+      : 1;
+    const created = {
+      id: uid('q'),
+      tryout_id: tryoutId,
+      position: question.position || nextPos,
+      subtest: (question.subtest || 'UMUM').toUpperCase(),
+      topic: question.topic || '',
+      body: question.body.trim(),
+      options: question.options,
+      key: {
+        correct_index: Number(question.key?.correct_index ?? 0),
+        option_scores: question.key?.option_scores ?? null,
+        weight: Number(question.key?.weight ?? 5),
+        explanation: question.key?.explanation ?? '',
+      },
+    };
+    store.questions.push(created);
+    writeDemoStore(store);
+    return created;
+  }
+
+  let qRow;
+  if (question.id) {
+    const { data, error } = await supabase
+      .from('questions')
+      .update({
+        subtest: (question.subtest || 'UMUM').toUpperCase(),
+        topic: question.topic || '',
+        body: question.body.trim(),
+        options: question.options,
+      })
+      .eq('id', question.id)
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    qRow = data;
+  } else {
+    const { count } = await supabase
+      .from('questions')
+      .select('id', { count: 'exact', head: true })
+      .eq('tryout_id', tryoutId);
+    const { data, error } = await supabase
+      .from('questions')
+      .insert({
+        tryout_id: tryoutId,
+        position: (count || 0) + 1,
+        subtest: (question.subtest || 'UMUM').toUpperCase(),
+        topic: question.topic || '',
+        body: question.body.trim(),
+        options: question.options,
+      })
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    qRow = data;
+  }
+
+  const { error: keyErr } = await supabase.from('question_keys').upsert({
+    question_id: qRow.id,
+    correct_index: Number(question.key?.correct_index ?? 0),
+    option_scores: question.key?.option_scores ?? null,
+    weight: Number(question.key?.weight ?? 5),
+    explanation: question.key?.explanation ?? '',
+  });
+  if (keyErr) throw new Error(keyErr.message);
+  return qRow;
+}
+
+export async function adminBulkInsertQuestions(tryoutId, questionsList) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const existing = store.questions.filter((q) => q.tryout_id === tryoutId);
+    let startPos = existing.length ? Math.max(...existing.map((q) => q.position)) : 0;
+    questionsList.forEach((q, idx) => {
+      store.questions.push({
+        id: uid('q'),
+        tryout_id: tryoutId,
+        position: startPos + idx + 1,
+        subtest: (q.subtest || 'UMUM').toUpperCase(),
+        topic: q.topic || '',
+        body: q.body,
+        options: q.options,
+        key: {
+          correct_index: Number(q.correct_index ?? 0),
+          option_scores: q.option_scores ?? null,
+          weight: Number(q.weight ?? 5),
+          explanation: q.explanation ?? '',
+        },
+      });
+    });
+    writeDemoStore(store);
+    return questionsList.length;
+  }
+
+  const { data: lastRows } = await supabase
+    .from('questions')
+    .select('position')
+    .eq('tryout_id', tryoutId)
+    .order('position', { ascending: false })
+    .limit(1);
+  const startPos = lastRows?.[0]?.position ?? 0;
+
+  const { data: inserted, error } = await supabase
+    .from('questions')
+    .insert(
+      questionsList.map((q, idx) => ({
+        tryout_id: tryoutId,
+        position: startPos + idx + 1,
+        subtest: (q.subtest || 'UMUM').toUpperCase(),
+        topic: q.topic || '',
+        body: q.body,
+        options: q.options,
+      }))
+    )
+    .select('id, position');
+  if (error) throw new Error(error.message);
+
+  const keys = inserted.map((row) => {
+    const src = questionsList[row.position - startPos - 1];
+    return {
+      question_id: row.id,
+      correct_index: Number(src.correct_index ?? 0),
+      option_scores: src.option_scores ?? null,
+      weight: Number(src.weight ?? 5),
+      explanation: src.explanation ?? '',
+    };
+  });
+
+  const { error: keyErr } = await supabase.from('question_keys').insert(keys);
+  if (keyErr) {
+    await supabase.from('questions').delete().in('id', inserted.map((r) => r.id));
+    throw new Error('Gagal menyimpan kunci jawaban: ' + keyErr.message);
+  }
+  return inserted.length;
+}
+
+export async function adminDeleteQuestion(questionId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    store.questions = store.questions.filter((q) => q.id !== questionId);
+    writeDemoStore(store);
+    return true;
+  }
+  const { error } = await supabase.from('questions').delete().eq('id', questionId);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export async function adminClearQuestions(tryoutId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    store.questions = store.questions.filter((q) => q.tryout_id !== tryoutId);
+    writeDemoStore(store);
+    return true;
+  }
+  const { error } = await supabase.from('questions').delete().eq('tryout_id', tryoutId);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export async function adminFetchVouchers() {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return [...store.vouchers].sort(
+      (a, b) => new Date(b.created_at) - new Date(a.created_at)
+    );
+  }
+  const { data, error } = await supabase
+    .from('vouchers')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(300);
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+export async function adminGenerateVouchers({ count, scope, days, maxUses, note }) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const randPart = () =>
+      Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+    const created = [];
+    const total = Math.min(Math.max(Number(count) || 1, 1), 100);
+    for (let i = 0; i < total; i += 1) {
+      const item = {
+        id: uid('vch'),
+        code: `NXR-${randPart()}-${randPart()}`,
+        scope,
+        duration_days: Number(days) || 30,
+        max_uses: Math.max(Number(maxUses) || 1, 1),
+        used_count: 0,
+        note: (note || '').trim(),
+        created_at: new Date().toISOString(),
+      };
+      store.vouchers.unshift(item);
+      created.push(item);
+    }
+    writeDemoStore(store);
+    return created;
+  }
+
+  const { data, error } = await supabase.rpc('generate_vouchers', {
+    p_count: Number(count) || 1,
+    p_scope: scope,
+    p_days: Number(days) || 30,
+    p_max_uses: Math.max(Number(maxUses) || 1, 1),
+    p_note: (note || '').trim(),
+  });
+  if (error) throw new Error(error.message);
+  return data || [];
+}
+
+export async function adminDeleteVoucher(voucherId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    store.vouchers = store.vouchers.filter((v) => v.id !== voucherId);
+    writeDemoStore(store);
+    return true;
+  }
+  const { error } = await supabase.from('vouchers').delete().eq('id', voucherId);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export async function adminDeleteAttempt(attemptId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    store.attempts = store.attempts.filter((a) => a.id !== attemptId);
+    writeDemoStore(store);
+    return true;
+  }
+  const { error } = await supabase.from('attempts').delete().eq('id', attemptId);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export async function adminFetchStudents(query = '') {
+  const q = query.trim().toLowerCase();
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return store.profiles
+      .filter(
+        (p) =>
+          !q ||
+          p.full_name.toLowerCase().includes(q) ||
+          p.email.toLowerCase().includes(q)
+      )
+      .slice(0, 50)
+      .map((p) => ({
+        ...p,
+        attempt_count: store.attempts.filter((a) => a.user_id === p.id && a.finished_at).length,
+      }));
+  }
+
+  let builder = supabase
+    .from('profiles')
+    .select('*')
+    .order('created_at', { ascending: false })
+    .limit(50);
+  if (q) {
+    builder = builder.or(`full_name.ilike.%${q}%,email.ilike.%${q}%`);
+  }
+  const { data, error } = await builder;
+  if (error) throw new Error(error.message);
+  return data || [];
+}

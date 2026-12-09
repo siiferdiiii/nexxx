@@ -1,0 +1,250 @@
+import { useCallback, useEffect, useState } from 'react';
+import { ThemeProvider } from './components/ThemeContext.jsx';
+import { FeedbackProvider, useFeedback } from './components/FeedbackContext.jsx';
+import { SmoothScrollProvider } from './components/SmoothScroll.jsx';
+import LandingPage from './views/LandingPage.jsx';
+import AuthView from './views/AuthView.jsx';
+import StudentWorkspace from './views/StudentWorkspace.jsx';
+import CatExamRoom from './views/CatExamRoom.jsx';
+import AdminStudio from './views/AdminStudio.jsx';
+import {
+  getInitialSession,
+  subscribeAuth,
+  quickDemoLogin,
+  signOut,
+  fetchMyProfile,
+  fetchPassingGrades,
+  fetchCatalog,
+  fetchEntitlements,
+  fetchMyAttempts,
+  fetchLeaderboard,
+  checkOpenAttempts,
+} from './lib/api.js';
+import { DEFAULT_PASSING_GRADES } from './lib/scoring.js';
+
+function AppShell() {
+  const { notify } = useFeedback();
+
+  const [booting, setBooting] = useState(true);
+  const [session, setSession] = useState(null);
+  const [authMode, setAuthMode] = useState(null); // null | 'masuk' | 'daftar'
+
+  const [profile, setProfile] = useState(null);
+  const [passingGrades, setPassingGrades] = useState(DEFAULT_PASSING_GRADES);
+  const [catalog, setCatalog] = useState([]);
+  const [entitlements, setEntitlements] = useState([]);
+  const [attempts, setAttempts] = useState([]);
+  const [leaderboard, setLeaderboard] = useState([]);
+  const [openAttempt, setOpenAttempt] = useState(null);
+  const [workspaceReady, setWorkspaceReady] = useState(false);
+
+  // Active Screen inside signed-in app: 'student' | 'exam' | 'admin'
+  const [screen, setScreen] = useState('student');
+  const [activeExamTryout, setActiveExamTryout] = useState(null);
+  const [activeReviewAttempt, setActiveReviewAttempt] = useState(null);
+
+  useEffect(() => {
+    let mounted = true;
+    getInitialSession().then((sess) => {
+      if (!mounted) return;
+      setSession(sess);
+      setBooting(false);
+    });
+
+    const unsub = subscribeAuth((sess) => {
+      setSession(sess);
+      if (!sess) {
+        setAuthMode(null);
+        setProfile(null);
+        setScreen('student');
+        setActiveExamTryout(null);
+        setActiveReviewAttempt(null);
+        setWorkspaceReady(false);
+      }
+    });
+
+    return () => {
+      mounted = false;
+      unsub();
+    };
+  }, []);
+
+  const refreshWorkspace = useCallback(
+    async (userId) => {
+      if (!userId) return;
+      try {
+        const [prof, pg, openAtt] = await Promise.all([
+          fetchMyProfile(userId),
+          fetchPassingGrades(),
+          checkOpenAttempts(userId),
+        ]);
+        const [cat, ents, myAtts, lb] = await Promise.all([
+          fetchCatalog(userId),
+          fetchEntitlements(userId),
+          fetchMyAttempts(userId),
+          fetchLeaderboard(null),
+        ]);
+
+        setProfile(prof);
+        setPassingGrades(pg);
+        setOpenAttempt(openAtt);
+        setCatalog(cat);
+        setEntitlements(ents);
+        setAttempts(myAtts);
+        setLeaderboard(lb);
+        setWorkspaceReady(true);
+      } catch (err) {
+        notify.error(err.message || 'Gagal memuat data ruang kerja.');
+        setWorkspaceReady(true);
+      }
+    },
+    [notify]
+  );
+
+  useEffect(() => {
+    if (!session?.user?.id) return;
+    setWorkspaceReady(false);
+    refreshWorkspace(session.user.id).then(() => {
+      // Jika masuk lewat tombol cepat Admin, langsung buka Admin Studio
+      if (session.profile?.role === 'admin') {
+        setScreen('admin');
+      } else {
+        setScreen('student');
+      }
+    });
+  }, [session?.user?.id, session?.profile?.role, refreshWorkspace]);
+
+  const handleQuickDemo = async (role = 'student') => {
+    const demoSession = await quickDemoLogin(role);
+    setAuthMode(null);
+    setSession(demoSession);
+    if (role === 'admin') {
+      setScreen('admin');
+    } else {
+      setScreen('student');
+    }
+  };
+
+  const handleSignOut = async () => {
+    await signOut();
+  };
+
+  if (booting) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+        <span className="mono" style={{ fontSize: '13px', color: 'var(--ink-muted)' }}>
+          MEMUAT NEXORA v2...
+        </span>
+      </div>
+    );
+  }
+
+  const isLanding = !session && !authMode;
+  const activeRouteKey = `${Boolean(session)}:${authMode || 'none'}:${screen}:${activeExamTryout?.id || ''}`;
+
+  return (
+    <SmoothScrollProvider enabled={true} routeKey={activeRouteKey}>
+      {isLanding && (
+        <LandingPage
+          onOpenAuth={(mode) => setAuthMode(mode)}
+          onQuickDemo={handleQuickDemo}
+        />
+      )}
+
+      {!session && authMode && (
+        <AuthView
+          initialMode={authMode}
+          onBack={() => setAuthMode(null)}
+          onQuickDemo={handleQuickDemo}
+        />
+      )}
+
+      {session && !workspaceReady && (
+        <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center' }}>
+          <div style={{ textAlign: 'center' }}>
+            <span className="tag tag-cobalt mono">SINKRONISASI RUANG KERJA</span>
+            <p style={{ marginTop: '8px', fontSize: '14px', color: 'var(--ink-secondary)' }}>
+              Menyiapkan katalog paket dan riwayat evaluasi...
+            </p>
+          </div>
+        </div>
+      )}
+
+      {session && workspaceReady && screen === 'exam' && activeExamTryout && (
+        <CatExamRoom
+          userId={session.user.id}
+          tryoutSummary={activeExamTryout}
+          reviewAttempt={activeReviewAttempt}
+          passingGrades={passingGrades}
+          formationType={profile?.formation_type || 'umum'}
+          onExit={async () => {
+            setScreen('student');
+            setActiveExamTryout(null);
+            setActiveReviewAttempt(null);
+            await refreshWorkspace(session.user.id);
+          }}
+        />
+      )}
+
+      {session &&
+        workspaceReady &&
+        screen === 'admin' &&
+        (profile?.role === 'admin' || profile?.role === 'coadmin') && (
+          <AdminStudio
+            passingGrades={passingGrades}
+            onExitToStudent={async () => {
+              setScreen('student');
+              await refreshWorkspace(session.user.id);
+            }}
+          />
+        )}
+
+      {session &&
+        workspaceReady &&
+        (screen === 'student' ||
+          (screen === 'admin' && profile?.role !== 'admin' && profile?.role !== 'coadmin')) && (
+          <StudentWorkspace
+            session={session}
+            profile={profile}
+            catalog={catalog}
+            entitlements={entitlements}
+            attempts={attempts}
+            leaderboard={leaderboard}
+            passingGrades={passingGrades}
+            openAttempt={openAttempt}
+            onStartTryout={(tryout) => {
+              setActiveReviewAttempt(null);
+              setActiveExamTryout(tryout);
+              setScreen('exam');
+            }}
+            onOpenReview={(attemptRow) => {
+              const found = catalog.find((t) => t.id === attemptRow.tryout_id);
+              setActiveReviewAttempt(attemptRow);
+              setActiveExamTryout(
+                found || {
+                  id: attemptRow.tryout_id,
+                  title: attemptRow.tryouts?.title || 'Paket Tryout',
+                  scoring_mode: attemptRow.tryouts?.scoring_mode || 'skd',
+                }
+              );
+              setScreen('exam');
+            }}
+            onOpenAdmin={() => setScreen('admin')}
+            onRefreshAll={() => refreshWorkspace(session.user.id)}
+            onProfileUpdated={(nextProf) => setProfile(nextProf)}
+            onSignOut={handleSignOut}
+          />
+        )}
+    </SmoothScrollProvider>
+  );
+}
+
+export default function App() {
+  return (
+    <ThemeProvider>
+      <FeedbackProvider>
+        <AppShell />
+      </FeedbackProvider>
+    </ThemeProvider>
+  );
+}
