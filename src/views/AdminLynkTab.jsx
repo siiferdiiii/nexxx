@@ -74,26 +74,29 @@ export default function AdminLynkTab() {
       ? `${window.location.origin}/api/lynk-webhook`
       : 'https://nexxx-ora.vercel.app/api/lynk-webhook';
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    try {
-      const [prods, ords] = await Promise.all([
-        fetchPaymentProducts({ includeInactive: true }),
-        adminFetchPaymentOrders(),
-      ]);
-      setProducts(prods);
-      setOrders(ords);
-      const drafts = {};
-      prods.forEach((p) => {
-        drafts[p.product_code] = p.checkout_url || '';
-      });
-      setUrlDrafts(drafts);
-    } catch (err) {
-      notify.error(err.message || 'Gagal memuat data pembayaran Lynk.id.');
-    } finally {
-      setLoading(false);
-    }
-  }, [notify]);
+  const loadAll = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setLoading(true);
+      try {
+        const [prods, ords] = await Promise.all([
+          fetchPaymentProducts({ includeInactive: true }),
+          adminFetchPaymentOrders(),
+        ]);
+        setProducts(prods);
+        setOrders(ords);
+        const drafts = {};
+        prods.forEach((p) => {
+          drafts[p.product_code] = p.checkout_url || '';
+        });
+        setUrlDrafts(drafts);
+      } catch (err) {
+        notify.error(err.message || 'Gagal memuat data pembayaran Lynk.id.');
+      } finally {
+        if (!silent) setLoading(false);
+      }
+    },
+    [notify]
+  );
 
   useEffect(() => {
     loadAll();
@@ -103,12 +106,17 @@ export default function AdminLynkTab() {
     const nextUrl = (urlDrafts[prod.product_code] || '').trim();
     setSavingUrlId(prod.product_code);
     try {
-      await adminSavePaymentProduct({
+      const saved = await adminSavePaymentProduct({
         ...prod,
         checkout_url: nextUrl,
       });
+      setProducts((prev) =>
+        prev.map((item) =>
+          item.product_code === prod.product_code ? { ...item, ...saved, checkout_url: nextUrl } : item
+        )
+      );
       notify.success(`Link checkout untuk ${prod.product_code} berhasil disimpan!`);
-      await loadAll();
+      await loadAll({ silent: true });
     } catch (err) {
       notify.error(err.message);
     } finally {
@@ -131,7 +139,7 @@ export default function AdminLynkTab() {
       });
       notify.success('Produk pembayaran berhasil disimpan.');
       setEditingProd(null);
-      await loadAll();
+      await loadAll({ silent: true });
     } catch (err) {
       notify.error(err.message);
     } finally {
@@ -150,7 +158,7 @@ export default function AdminLynkTab() {
     try {
       await adminDeletePaymentProduct(prod.id);
       notify.success('Produk dihapus.');
-      await loadAll();
+      await loadAll({ silent: true });
     } catch (err) {
       notify.error(err.message);
     }
@@ -170,7 +178,7 @@ export default function AdminLynkTab() {
       }
       setFixOrderId(null);
       setFixEmail('');
-      await loadAll();
+      await loadAll({ silent: true });
     } catch (err) {
       notify.error(err.message);
     } finally {

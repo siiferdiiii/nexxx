@@ -970,15 +970,18 @@ export async function adminSaveQuestion(tryoutId, question) {
     if (error) throw new Error(error.message);
     qRow = data;
   } else {
-    const { count } = await supabase
+    const { data: lastRows } = await supabase
       .from('questions')
-      .select('id', { count: 'exact', head: true })
-      .eq('tryout_id', tryoutId);
+      .select('position')
+      .eq('tryout_id', tryoutId)
+      .order('position', { ascending: false })
+      .limit(1);
+    const nextPos = (lastRows?.[0]?.position ?? 0) + 1;
     const { data, error } = await supabase
       .from('questions')
       .insert({
         tryout_id: tryoutId,
-        position: (count || 0) + 1,
+        position: nextPos,
         subtest: (question.subtest || 'UMUM').toUpperCase(),
         topic: question.topic || '',
         body: question.body.trim(),
@@ -990,13 +993,16 @@ export async function adminSaveQuestion(tryoutId, question) {
     qRow = data;
   }
 
-  const { error: keyErr } = await supabase.from('question_keys').upsert({
-    question_id: qRow.id,
-    correct_index: Number(question.key?.correct_index ?? 0),
-    option_scores: question.key?.option_scores ?? null,
-    weight: Number(question.key?.weight ?? 5),
-    explanation: question.key?.explanation ?? '',
-  });
+  const { error: keyErr } = await supabase.from('question_keys').upsert(
+    {
+      question_id: qRow.id,
+      correct_index: Number(question.key?.correct_index ?? 0),
+      option_scores: question.key?.option_scores ?? null,
+      weight: Number(question.key?.weight ?? 5),
+      explanation: question.key?.explanation ?? '',
+    },
+    { onConflict: 'question_id' }
+  );
   if (keyErr) throw new Error(keyErr.message);
   return qRow;
 }

@@ -25,8 +25,34 @@ import {
 import { DEFAULT_PAYMENT_PRODUCTS } from './lib/demoSeed.js';
 import { DEFAULT_PASSING_GRADES } from './lib/scoring.js';
 
+const SCREEN_STORAGE_KEY = 'nxr_v2_screen';
+
+function readSavedScreen() {
+  if (typeof window === 'undefined') return 'student';
+  try {
+    return window.sessionStorage.getItem(SCREEN_STORAGE_KEY) === 'admin' ? 'admin' : 'student';
+  } catch {
+    return 'student';
+  }
+}
+
+function writeSavedScreen(nextScreen) {
+  if (typeof window === 'undefined') return;
+  try {
+    if (nextScreen === 'admin') {
+      window.sessionStorage.setItem(SCREEN_STORAGE_KEY, 'admin');
+    } else if (nextScreen === 'student') {
+      window.sessionStorage.setItem(SCREEN_STORAGE_KEY, 'student');
+    }
+  } catch {
+    // abaikan jika sessionStorage dibatasi browser
+  }
+}
+
 function AppShell() {
   const { notify } = useFeedback();
+  const notifyRef = useRef(notify);
+  notifyRef.current = notify;
 
   const [booting, setBooting] = useState(true);
   const [session, setSession] = useState(null);
@@ -50,10 +76,15 @@ function AppShell() {
   const [workspaceReady, setWorkspaceReady] = useState(false);
 
   // Active Screen inside signed-in app: 'student' | 'exam' | 'admin'
-  const [screen, setScreen] = useState('student');
+  const [screen, setScreenState] = useState(readSavedScreen);
   const [activeExamTryout, setActiveExamTryout] = useState(null);
   const [activeReviewAttempt, setActiveReviewAttempt] = useState(null);
   const loadedUserIdRef = useRef(null);
+
+  const setScreen = useCallback((nextScreen) => {
+    setScreenState(nextScreen);
+    writeSavedScreen(nextScreen);
+  }, []);
 
   useEffect(() => {
     let mounted = true;
@@ -64,12 +95,12 @@ function AppShell() {
     });
 
     const unsub = subscribeAuth((sess, event) => {
-      setSession(sess);
       if (event === 'PASSWORD_RECOVERY') {
         setRecoveryMode(true);
       }
       if (!sess) {
         loadedUserIdRef.current = null;
+        setSession(null);
         setAuthMode(null);
         setRecoveryMode(false);
         setProfile(null);
@@ -77,71 +108,70 @@ function AppShell() {
         setActiveExamTryout(null);
         setActiveReviewAttempt(null);
         setWorkspaceReady(false);
+        return;
       }
+      // Pertahankan referensi session bila user ID sama (misal TOKEN_REFRESHED di background)
+      // agar tidak pernah memicu re-mount atau keluar dari Admin Studio / Ruang Ujian
+      setSession((prev) => (prev?.user?.id === sess?.user?.id ? prev : sess));
     });
 
     return () => {
       mounted = false;
       unsub();
     };
-  }, []);
+  }, [setScreen]);
 
-  const refreshWorkspace = useCallback(
-    async (userId) => {
-      if (!userId) return;
-      try {
-        const claimedCount = await claimPendingOrders();
-        if (claimedCount > 0) {
-          notify.success('Pembayaran Lynk.id terdeteksi! Paket akses kamu sudah aktif otomatis.');
-        }
-
-        const [prof, pg, openAtt, prods] = await Promise.all([
-          fetchMyProfile(userId),
-          fetchPassingGrades(),
-          checkOpenAttempts(userId),
-          fetchPaymentProducts(),
-        ]);
-        const [cat, ents, myAtts, lb] = await Promise.all([
-          fetchCatalog(userId),
-          fetchEntitlements(userId),
-          fetchMyAttempts(userId),
-          fetchLeaderboard(null),
-        ]);
-
-        setProfile(prof);
-        setPassingGrades(pg);
-        setOpenAttempt(openAtt);
-        setPaymentProducts(prods);
-        setCatalog(cat);
-        setEntitlements(ents);
-        setAttempts(myAtts);
-        setLeaderboard(lb);
-        setWorkspaceReady(true);
-      } catch (err) {
-        notify.error(err.message || 'Gagal memuat data ruang kerja.');
-        setWorkspaceReady(true);
+  const refreshWorkspace = useCallback(async (userId) => {
+    if (!userId) return;
+    try {
+      const claimedCount = await claimPendingOrders();
+      if (claimedCount > 0) {
+        notifyRef.current.success(
+          'Pembayaran Lynk.id terdeteksi! Paket akses kamu sudah aktif otomatis.'
+        );
       }
-    },
-    [notify]
-  );
+
+      const [prof, pg, openAtt, prods] = await Promise.all([
+        fetchMyProfile(userId),
+        fetchPassingGrades(),
+        checkOpenAttempts(userId),
+        fetchPaymentProducts(),
+      ]);
+      const [cat, ents, myAtts, lb] = await Promise.all([
+        fetchCatalog(userId),
+        fetchEntitlements(userId),
+        fetchMyAttempts(userId),
+        fetchLeaderboard(null),
+      ]);
+
+      setProfile(prof);
+      setPassingGrades(pg);
+      setOpenAttempt(openAtt);
+      setPaymentProducts(prods);
+      setCatalog(cat);
+      setEntitlements(ents);
+      setAttempts(myAtts);
+      setLeaderboard(lb);
+      setWorkspaceReady(true);
+    } catch (err) {
+      notifyRef.current.error(err.message || 'Gagal memuat data ruang kerja.');
+      setWorkspaceReady(true);
+    }
+  }, []);
 
   useEffect(() => {
     const uid = session?.user?.id;
     if (!uid) return;
-    // Jangan pernah reset screen yang sedang aktif (Admin Studio / Ruang Ujian)
-    // saat terjadi re-render, notifikasi toast, atau refresh token Supabase di background!
     if (loadedUserIdRef.current === uid) return;
     loadedUserIdRef.current = uid;
 
     setWorkspaceReady(false);
     refreshWorkspace(uid).then(() => {
-      if (session.profile?.role === 'admin') {
+      if (session.isDemo && session.profile?.role === 'admin') {
         setScreen('admin');
-      } else {
-        setScreen('student');
       }
     });
-  }, [session?.user?.id, session?.profile?.role, refreshWorkspace]);
+  }, [session?.user?.id, session?.isDemo, session?.profile?.role, refreshWorkspace, setScreen]);
 
   const handleQuickDemo = async (role = 'student') => {
     const demoSession = await quickDemoLogin(role);

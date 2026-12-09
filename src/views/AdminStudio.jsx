@@ -95,7 +95,24 @@ async function copyClipboard(text) {
 export default function AdminStudio({ passingGrades, onExitToStudent }) {
   const { notify, confirm } = useFeedback();
 
-  const [tab, setTab] = useState('tryouts');
+  const [tab, setTabState] = useState(() => {
+    if (typeof window === 'undefined') return 'tryouts';
+    try {
+      const saved = window.sessionStorage.getItem('nxr_v2_admin_tab');
+      return ADMIN_TABS.some((t) => t.id === saved) ? saved : 'tryouts';
+    } catch {
+      return 'tryouts';
+    }
+  });
+
+  const setTab = useCallback((nextTab) => {
+    setTabState(nextTab);
+    try {
+      window.sessionStorage.setItem('nxr_v2_admin_tab', nextTab);
+    } catch {
+      // abaikan
+    }
+  }, []);
 
   // Tryouts & Question Workbench state
   const [tryouts, setTryouts] = useState([]);
@@ -129,20 +146,23 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
   const [studentQuery, setStudentQuery] = useState('');
   const [students, setStudents] = useState([]);
 
-  const loadTryouts = useCallback(async () => {
-    setLoadingTryouts(true);
-    try {
-      const list = await adminFetchTryouts();
-      setTryouts(list);
-      if (list.length > 0 && !selectedResultTryout) {
-        setSelectedResultTryout(list[0].id);
+  const loadTryouts = useCallback(
+    async ({ silent = false } = {}) => {
+      if (!silent) setLoadingTryouts(true);
+      try {
+        const list = await adminFetchTryouts();
+        setTryouts(list);
+        if (list.length > 0) {
+          setSelectedResultTryout((prev) => prev || list[0].id);
+        }
+      } catch (err) {
+        notify.error(err.message || 'Gagal memuat daftar tryout.');
+      } finally {
+        if (!silent) setLoadingTryouts(false);
       }
-    } catch (err) {
-      notify.error(err.message || 'Gagal memuat daftar tryout.');
-    } finally {
-      setLoadingTryouts(false);
-    }
-  }, [notify, selectedResultTryout]);
+    },
+    [notify]
+  );
 
   const loadBankQuestions = useCallback(
     async (tryoutId) => {
@@ -200,7 +220,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
         editingTryout.id ? 'Pengaturan paket diperbarui.' : 'Paket tryout baru berhasil dibuat.'
       );
       setEditingTryout(null);
-      await loadTryouts();
+      await loadTryouts({ silent: true });
     } catch (err) {
       notify.error(err.message);
     } finally {
@@ -216,7 +236,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
     try {
       await adminSaveTryout({ ...t, is_published: !t.is_published });
       notify.success(t.is_published ? 'Paket dikembalikan ke status Draf.' : 'Paket diterbitkan!');
-      await loadTryouts();
+      await loadTryouts({ silent: true });
     } catch (err) {
       notify.error(err.message);
     }
@@ -228,7 +248,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
       notify.success(
         !t.is_free ? 'Paket kini dapat diakses Gratis.' : 'Paket diubah menjadi Akses Voucher.'
       );
-      await loadTryouts();
+      await loadTryouts({ silent: true });
     } catch (err) {
       notify.error(err.message);
     }
@@ -247,7 +267,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
       await adminDeleteTryout(t.id);
       if (activeBank?.id === t.id) setActiveBank(null);
       notify.success('Paket tryout dihapus.');
-      await loadTryouts();
+      await loadTryouts({ silent: true });
     } catch (err) {
       notify.error(err.message);
     }
@@ -298,7 +318,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
       notify.success(editingQuestion.id ? 'Butir soal diperbarui.' : 'Butir soal baru ditambahkan.');
       setEditingQuestion(null);
       await loadBankQuestions(activeBank.id);
-      await loadTryouts();
+      await loadTryouts({ silent: true });
     } catch (err) {
       notify.error(err.message);
     }
@@ -324,7 +344,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
       notify.success(`${count} butir soal dari Excel berhasil ditambahkan.`);
       setExcelPreview(null);
       await loadBankQuestions(activeBank.id);
-      await loadTryouts();
+      await loadTryouts({ silent: true });
     } catch (err) {
       notify.error(err.message);
     } finally {
@@ -344,7 +364,7 @@ export default function AdminStudio({ passingGrades, onExitToStudent }) {
       await adminClearQuestions(activeBank.id);
       notify.success('Seluruh soal di paket ini telah dihapus.');
       await loadBankQuestions(activeBank.id);
-      await loadTryouts();
+      await loadTryouts({ silent: true });
     } catch (err) {
       notify.error(err.message);
     }
