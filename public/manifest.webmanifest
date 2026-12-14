@@ -1,0 +1,24 @@
+{
+  "name": "NEXORA — Simulasi CAT CPNS & UTBK",
+  "short_name": "Nexora CAT",
+  "description": "Platform simulasi CAT SKD CPNS, Kedinasan, dan UTBK-SNBT dengan pembahasan lengkap dan evaluasi passing grade.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F6F4EF",
+  "theme_color": "#F6F4EF",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}

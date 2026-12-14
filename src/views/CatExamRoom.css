@@ -273,6 +273,14 @@
   box-shadow: 0 0 0 2.5px var(--ink-primary);
 }
 
+.cat-stage-mobile-mid {
+  display: none;
+}
+
+.cat-show-mobile-inline {
+  display: none;
+}
+
 /* Mobile Sticky Bottom OMR Trigger */
 .cat-mobile-bar {
   display: none;
@@ -354,32 +362,29 @@
 @media (max-width: 960px) {
   .cat-layout {
     grid-template-columns: 1fr;
-    padding: 16px 14px calc(92px + env(safe-area-inset-bottom, 0px));
+    padding: 14px 12px calc(32px + env(safe-area-inset-bottom, 0px));
   }
 
   .cat-omr-panel.desktop-only,
-  .cat-stage-actions,
   .cat-kbd-hint {
     display: none;
   }
 
-  .cat-stage {
-    padding: 18px 16px;
-  }
-
-  .cat-mobile-bar {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    z-index: 60;
-    background: var(--bg-surface);
-    border-top: 1.5px solid var(--line-strong);
-    padding: 10px 12px calc(10px + env(safe-area-inset-bottom, 0px));
+  .cat-stage-mobile-mid {
     display: flex;
     align-items: center;
-    justify-content: space-between;
     gap: 8px;
+  }
+
+  .cat-stage-actions {
+    margin-top: 16px;
+    padding-top: 14px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+
+  .cat-stage {
+    padding: 16px 14px;
   }
 
   .cat-score-hero {
@@ -399,6 +404,10 @@
     display: none !important;
   }
 
+  .cat-show-mobile-inline {
+    display: inline;
+  }
+
   .cat-timer-pill {
     padding: 6px 10px;
     font-size: 14px;
@@ -416,7 +425,20 @@
   }
 
   .cat-layout {
-    padding: 10px 10px calc(80px + env(safe-area-inset-bottom, 0px));
+    padding: 10px 10px calc(24px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cat-stage-actions .btn {
+    min-height: 42px;
+  }
+
+  .cat-stage-actions > .btn:first-child {
+    padding: 0 12px;
+  }
+
+  .cat-stage-actions > .btn:last-child {
+    flex: 1;
+    padding: 0 14px;
   }
 
   .cat-stage {

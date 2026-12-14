@@ -1066,9 +1066,39 @@ export default function CatExamRoom({
               className="btn btn-subtle"
               disabled={currentIdx === 0}
               onClick={() => goToIndex(currentIdx - 1)}
+              aria-label="Soal sebelumnya"
             >
-              <ArrowLeft size={16} /> Sebelumnya
+              <ArrowLeft size={16} />
+              <span className="cat-hide-mobile">Sebelumnya</span>
             </button>
+
+            <div className="cat-stage-mobile-mid">
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => setMobileOmrOpen(true)}
+                aria-label="Buka daftar nomor soal"
+                style={{ minHeight: '42px', padding: '0 12px' }}
+              >
+                <Grid size={15} /> {answeredCount}/{questions.length}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => toggleFlag(currentQuestion.id)}
+                aria-label={isCurrentFlagged ? 'Hapus tanda ragu-ragu' : 'Tandai ragu-ragu'}
+                className="btn btn-sm"
+                style={{
+                  minHeight: '42px',
+                  padding: '0 12px',
+                  background: isCurrentFlagged ? 'var(--amber)' : 'var(--amber-soft)',
+                  color: isCurrentFlagged ? '#ffffff' : 'var(--amber)',
+                  borderColor: 'var(--amber)',
+                }}
+              >
+                <Flag size={15} />
+              </button>
+            </div>
 
             {currentIdx < questions.length - 1 ? (
               <button
@@ -1076,7 +1106,9 @@ export default function CatExamRoom({
                 className="btn btn-primary"
                 onClick={() => goToIndex(currentIdx + 1)}
               >
-                Soal Berikutnya <ArrowRight size={16} />
+                <span className="cat-hide-mobile">Soal Berikutnya</span>
+                <span className="cat-show-mobile-inline">Lanjut</span>
+                <ArrowRight size={16} />
               </button>
             ) : (
               <button
@@ -1085,7 +1117,13 @@ export default function CatExamRoom({
                 disabled={submitting}
                 onClick={handleRequestSubmit}
               >
-                <Send size={15} /> {submitting ? 'Mengumpulkan...' : 'Kumpulkan Jawaban'}
+                <Send size={15} />{' '}
+                {submitting ? 'Mengumpulkan...' : (
+                  <>
+                    <span className="cat-hide-mobile">Kumpulkan Jawaban</span>
+                    <span className="cat-show-mobile-inline">Selesai</span>
+                  </>
+                )}
               </button>
             )}
           </div>
@@ -1118,66 +1156,6 @@ export default function CatExamRoom({
             <Send size={15} /> {submitting ? 'Memproses...' : 'Kumpulkan Ujian'}
           </button>
         </aside>
-      </div>
-
-      {/* Mobile Sticky Bottom Control Bar */}
-      <div className="cat-mobile-bar">
-        <button
-          type="button"
-          className="btn btn-subtle btn-sm"
-          disabled={currentIdx === 0}
-          onClick={() => goToIndex(currentIdx - 1)}
-          aria-label="Soal sebelumnya"
-          style={{ padding: '0 12px', minHeight: '42px' }}
-        >
-          <ArrowLeft size={16} />
-        </button>
-
-        <button
-          type="button"
-          className="btn btn-outline btn-sm"
-          onClick={() => setMobileOmrOpen(true)}
-          style={{ flex: 1, minHeight: '42px' }}
-        >
-          <Grid size={15} /> {answeredCount}/{questions.length}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => toggleFlag(currentQuestion.id)}
-          aria-label={isCurrentFlagged ? 'Hapus tanda ragu-ragu' : 'Tandai ragu-ragu'}
-          className="btn btn-sm"
-          style={{
-            minHeight: '42px',
-            padding: '0 12px',
-            background: isCurrentFlagged ? 'var(--amber)' : 'var(--amber-soft)',
-            color: isCurrentFlagged ? '#ffffff' : 'var(--amber)',
-            borderColor: 'var(--amber)',
-          }}
-        >
-          <Flag size={15} />
-        </button>
-
-        {currentIdx < questions.length - 1 ? (
-          <button
-            type="button"
-            className="btn btn-primary btn-sm"
-            onClick={() => goToIndex(currentIdx + 1)}
-            style={{ minHeight: '42px', padding: '0 14px' }}
-          >
-            Lanjut <ArrowRight size={15} />
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="btn btn-accent btn-sm"
-            disabled={submitting}
-            onClick={handleRequestSubmit}
-            style={{ minHeight: '42px', padding: '0 14px' }}
-          >
-            Selesai
-          </button>
-        )}
       </div>
 
       {/* Mobile OMR Sheet */}
