@@ -20,8 +20,10 @@ import {
   Eye,
   EyeOff,
   RefreshCw,
+  FileText,
 } from 'lucide-react';
 import AdminLynkTab from './AdminLynkTab.jsx';
+import AdminReferralTab from './AdminReferralTab.jsx';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
 import { useFeedback } from '../components/FeedbackContext.jsx';
@@ -58,6 +60,7 @@ import './AdminStudio.css';
 const ADMIN_TABS = [
   { id: 'tryouts', label: 'Bank Tryout & Soal', icon: BookOpen },
   { id: 'payments', label: 'Lynk.id & Transaksi', icon: CreditCard },
+  { id: 'materials', label: 'Materi PDF & Referral', icon: FileText },
   { id: 'vouchers', label: 'Kode Voucher', icon: Ticket },
   { id: 'results', label: 'Hasil & Ekspor', icon: Trophy },
   { id: 'students', label: 'Peserta', icon: Users },
@@ -1934,6 +1937,11 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
             onNavigateToTryouts={() => setTab('tryouts')}
           />
         )}
+
+        {/* ====================================================================
+            TAB 6: BONUS MATERI PDF & LOG REFERRAL
+           ==================================================================== */}
+        {tab === 'materials' && <AdminReferralTab />}
       </main>
 
       {/* Modal Reset Kata Sandi Manual (Bebas Limit Brevo / Email SMTP) */}

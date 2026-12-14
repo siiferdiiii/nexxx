@@ -1,9 +1,48 @@
 import { supabase, isSupabaseConfigured } from './supabase.js';
-import { createInitialDemoState, DEFAULT_PAYMENT_PRODUCTS } from './demoSeed.js';
+import {
+  createInitialDemoState,
+  DEFAULT_PAYMENT_PRODUCTS,
+  DEFAULT_STUDY_MATERIALS,
+} from './demoSeed.js';
 import { DEFAULT_PASSING_GRADES, gradeQuestionsLocally } from './scoring.js';
 
 const DEMO_STORAGE_KEY = 'nxr_v2_demo_store';
 const DEMO_FORCE_KEY = 'nxr_v2_force_demo';
+const PENDING_REF_KEY = 'nxr_v2_pending_ref';
+
+export function captureReferralFromUrl() {
+  if (typeof window === 'undefined') return '';
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const rawRef = params.get('ref') || params.get('referral') || '';
+    const clean = rawRef.trim().toUpperCase();
+    if (clean && /^NXR-[A-Z0-9]{3,12}$/i.test(clean)) {
+      window.localStorage.setItem(PENDING_REF_KEY, clean);
+      return clean;
+    }
+    return window.localStorage.getItem(PENDING_REF_KEY) || '';
+  } catch {
+    return '';
+  }
+}
+
+export function getPendingReferralCode() {
+  if (typeof window === 'undefined') return '';
+  try {
+    return (window.localStorage.getItem(PENDING_REF_KEY) || '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
+export function clearPendingReferralCode() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(PENDING_REF_KEY);
+  } catch {
+    // abaikan
+  }
+}
 
 const authListeners = new Set();
 
@@ -169,13 +208,26 @@ export async function signIn({ email, password }) {
   return data.session;
 }
 
-export async function signUp({ fullName, email, password }) {
+export async function signUp({ fullName, email, password, referralCode }) {
+  const effectiveRef = String(referralCode || getPendingReferralCode() || '')
+    .trim()
+    .toUpperCase();
+
   if (isDemoModeActive()) {
     const store = readDemoStore();
     const cleanEmail = email.trim().toLowerCase();
     if (store.profiles.some((p) => p.email.toLowerCase() === cleanEmail)) {
       throw new Error('Email ini sudah terdaftar di mode lokal. Silakan langsung masuk.');
     }
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const randCode =
+      'NXR-' +
+      Array.from({ length: 5 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
+
+    const referrer = effectiveRef
+      ? store.profiles.find((p) => String(p.referral_code || '').toUpperCase() === effectiveRef)
+      : null;
+
     const newProfile = {
       id: uid('usr'),
       email: cleanEmail,
@@ -183,22 +235,46 @@ export async function signUp({ fullName, email, password }) {
       role: 'student',
       formation_type: 'umum',
       target_exam: 'cpns',
+      referral_code: randCode,
+      referred_by: referrer?.id || null,
       created_at: new Date().toISOString(),
       last_sign_in_at: new Date().toISOString(),
     };
     store.profiles.unshift(newProfile);
+
+    if (referrer && referrer.id !== newProfile.id) {
+      if (!Array.isArray(store.referrals)) store.referrals = [];
+      store.referrals.unshift({
+        id: uid('ref'),
+        referrer_id: referrer.id,
+        referred_user_id: newProfile.id,
+        referral_code_used: effectiveRef,
+        status: 'registered',
+        qualified_attempt_id: null,
+        created_at: new Date().toISOString(),
+        qualified_at: null,
+      });
+    }
+
     store.currentUserId = newProfile.id;
     writeDemoStore(store);
+    clearPendingReferralCode();
     emitDemoAuth();
     return { session: getDemoSession(store), requiresVerification: false };
+  }
+
+  const meta = { full_name: fullName.trim() };
+  if (effectiveRef) {
+    meta.referral_code = effectiveRef;
   }
 
   const { data, error } = await supabase.auth.signUp({
     email: email.trim(),
     password,
-    options: { data: { full_name: fullName.trim() } },
+    options: { data: meta },
   });
   if (error) throw new Error(error.message);
+  clearPendingReferralCode();
   return { session: data.session, requiresVerification: !data.session };
 }
 
@@ -750,6 +826,19 @@ export async function submitExamAttempt({ attemptId, answers, flagged }) {
           Math.round((finishMs - new Date(att.started_at).getTime()) / 1000)
         ),
       });
+
+      // Opsi A Sandbox: naikkan status referral ke 'qualified' jika selesai 1 Tryout Gratis
+      if (tryout?.is_free && Array.isArray(store.referrals)) {
+        const refRow = store.referrals.find(
+          (r) => r.referred_user_id === att.user_id && r.status === 'registered'
+        );
+        if (refRow) {
+          refRow.status = 'qualified';
+          refRow.qualified_attempt_id = att.id;
+          refRow.qualified_at = new Date().toISOString();
+        }
+      }
+
       writeDemoStore(store);
     }
 
@@ -1576,4 +1665,217 @@ export async function adminResetUserPassword(targetUserId, newPassword) {
     throw new Error(json.error || `Gagal mereset kata sandi (HTTP ${resp.status}).`);
   }
   return json;
+}
+
+// ============================================================================
+// REFERRAL (OPSI A) & BONUS PDF MATERI API
+// ============================================================================
+export async function fetchReferralDashboard(userId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const prof = store.profiles.find((p) => p.id === userId);
+    let code = prof?.referral_code;
+    if (prof && !code) {
+      code = `NXR-${String(prof.id).slice(-5).toUpperCase()}`;
+      prof.referral_code = code;
+      writeDemoStore(store);
+    }
+    const mine = (store.referrals || []).filter((r) => r.referrer_id === userId);
+    const items = mine.map((r) => {
+      const target = store.profiles.find((p) => p.id === r.referred_user_id);
+      return {
+        id: r.id,
+        full_name: target?.full_name || 'Peserta Nexora',
+        status: r.status,
+        created_at: r.created_at,
+        qualified_at: r.qualified_at,
+      };
+    });
+    return {
+      referral_code: code || 'NXR-DEMO1',
+      qualified_count: items.filter((i) => i.status === 'qualified').length,
+      registered_count: items.filter((i) => i.status === 'registered').length,
+      items,
+    };
+  }
+
+  const { data, error } = await supabase.rpc('get_my_referral_summary');
+  if (error) {
+    if (/get_my_referral_summary|does not exist|schema cache/i.test(error.message)) {
+      return { referral_code: '', qualified_count: 0, registered_count: 0, items: [] };
+    }
+    throw new Error(error.message);
+  }
+  return (
+    data || { referral_code: '', qualified_count: 0, registered_count: 0, items: [] }
+  );
+}
+
+export async function fetchStudyMaterials(userId) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const prof = store.profiles.find((p) => p.id === userId);
+    const isStaff = prof?.role === 'admin' || prof?.role === 'coadmin';
+    const qualifiedCount = (store.referrals || []).filter(
+      (r) => r.referrer_id === userId && r.status === 'qualified'
+    ).length;
+    const list = (store.studyMaterials || DEFAULT_STUDY_MATERIALS).filter(
+      (m) => m.is_active !== false
+    );
+    return list.map((m) => {
+      const unlocked = isStaff || m.required_referrals === 0 || qualifiedCount >= m.required_referrals;
+      return {
+        ...m,
+        qualified_count: qualifiedCount,
+        unlocked,
+        file_url: unlocked ? m.file_url : null,
+      };
+    });
+  }
+
+  const { data, error } = await supabase.rpc('get_my_study_materials');
+  if (error) {
+    if (/get_my_study_materials|does not exist|schema cache/i.test(error.message)) {
+      return [];
+    }
+    throw new Error(error.message);
+  }
+  return data || [];
+}
+
+export async function adminFetchStudyMaterials() {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return [...(store.studyMaterials || DEFAULT_STUDY_MATERIALS)].sort(
+      (a, b) => (a.sort_order || 1) - (b.sort_order || 1)
+    );
+  }
+  const { data, error } = await supabase
+    .from('study_materials')
+    .select('*')
+    .order('sort_order', { ascending: true })
+    .order('created_at', { ascending: true });
+  if (error) {
+    if (/study_materials|does not exist|schema cache/i.test(error.message)) {
+      return [];
+    }
+    throw new Error(error.message);
+  }
+  return data || [];
+}
+
+export async function adminSaveStudyMaterial(payload) {
+  const clean = {
+    title: String(payload.title || '').trim(),
+    description: String(payload.description || '').trim(),
+    category: payload.category || 'cpns',
+    file_url: String(payload.file_url || '').trim(),
+    required_referrals: Math.max(Number(payload.required_referrals) || 0, 0),
+    is_active: payload.is_active !== false,
+    sort_order: Math.max(Number(payload.sort_order) || 1, 1),
+  };
+  if (!clean.title) throw new Error('Judul materi PDF wajib diisi.');
+
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    if (!store.studyMaterials) store.studyMaterials = [...DEFAULT_STUDY_MATERIALS];
+    if (payload.id) {
+      const idx = store.studyMaterials.findIndex((m) => m.id === payload.id);
+      if (idx >= 0) {
+        store.studyMaterials[idx] = { ...store.studyMaterials[idx], ...clean };
+        writeDemoStore(store);
+        return store.studyMaterials[idx];
+      }
+    }
+    const created = { id: uid('mat'), ...clean, created_at: new Date().toISOString() };
+    store.studyMaterials.push(created);
+    writeDemoStore(store);
+    return created;
+  }
+
+  if (payload.id) {
+    const { data, error } = await supabase
+      .from('study_materials')
+      .update(clean)
+      .eq('id', payload.id)
+      .select('*')
+      .single();
+    if (error) throw new Error(error.message);
+    return data;
+  }
+
+  const { data, error } = await supabase
+    .from('study_materials')
+    .insert(clean)
+    .select('*')
+    .single();
+  if (error) {
+    if (/study_materials|does not exist|schema cache/i.test(error.message)) {
+      throw new Error(
+        'Tabel study_materials belum aktif. Jalankan file 006_referral_materials.sql di Supabase SQL Editor terlebih dahulu.'
+      );
+    }
+    throw new Error(error.message);
+  }
+  return data;
+}
+
+export async function adminDeleteStudyMaterial(id) {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    store.studyMaterials = (store.studyMaterials || []).filter((m) => m.id !== id);
+    writeDemoStore(store);
+    return true;
+  }
+  const { error } = await supabase.from('study_materials').delete().eq('id', id);
+  if (error) throw new Error(error.message);
+  return true;
+}
+
+export async function adminUploadStudyPdf(file) {
+  if (!file) throw new Error('Pilih file PDF terlebih dahulu.');
+  if (isDemoModeActive()) {
+    throw new Error(
+      'Upload file ke Storage hanya aktif saat terhubung Supabase. Di mode Sandbox lokal, tempel link URL PDF.'
+    );
+  }
+  const safeName = String(file.name || 'materi.pdf')
+    .replace(/[^a-zA-Z0-9._-]/g, '-')
+    .toLowerCase();
+  const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+  const { error } = await supabase.storage
+    .from('study-materials')
+    .upload(path, file, { contentType: 'application/pdf', upsert: false });
+  if (error) throw new Error(`Gagal mengunggah PDF: ${error.message}`);
+  const { data } = supabase.storage.from('study-materials').getPublicUrl(path);
+  return data?.publicUrl || '';
+}
+
+export async function adminFetchReferralLogs() {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    return (store.referrals || []).map((r) => {
+      const rp = store.profiles.find((p) => p.id === r.referrer_id);
+      const fp = store.profiles.find((p) => p.id === r.referred_user_id);
+      return {
+        id: r.id,
+        referrer_name: rp?.full_name || '-',
+        referrer_email: rp?.email || '-',
+        referred_name: fp?.full_name || '-',
+        referred_email: fp?.email || '-',
+        referral_code_used: r.referral_code_used,
+        status: r.status,
+        created_at: r.created_at,
+        qualified_at: r.qualified_at,
+      };
+    });
+  }
+  const { data, error } = await supabase.rpc('admin_list_referrals');
+  if (error) {
+    if (/admin_list_referrals|does not exist|schema cache/i.test(error.message)) {
+      return [];
+    }
+    throw new Error(error.message);
+  }
+  return data || [];
 }

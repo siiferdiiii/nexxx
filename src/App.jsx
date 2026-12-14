@@ -21,6 +21,9 @@ import {
   checkOpenAttempts,
   fetchPaymentProducts,
   claimPendingOrders,
+  captureReferralFromUrl,
+  fetchReferralDashboard,
+  fetchStudyMaterials,
 } from './lib/api.js';
 import { DEFAULT_PASSING_GRADES } from './lib/scoring.js';
 
@@ -71,6 +74,13 @@ function AppShell() {
   const [attempts, setAttempts] = useState([]);
   const [leaderboard, setLeaderboard] = useState([]);
   const [paymentProducts, setPaymentProducts] = useState([]);
+  const [referralSummary, setReferralSummary] = useState({
+    referral_code: '',
+    qualified_count: 0,
+    registered_count: 0,
+    items: [],
+  });
+  const [studyMaterials, setStudyMaterials] = useState([]);
   const [openAttempt, setOpenAttempt] = useState(null);
   const [workspaceReady, setWorkspaceReady] = useState(false);
 
@@ -86,6 +96,8 @@ function AppShell() {
   }, []);
 
   useEffect(() => {
+    captureReferralFromUrl();
+
     let mounted = true;
     getInitialSession().then((sess) => {
       if (!mounted) return;
@@ -136,11 +148,13 @@ function AppShell() {
         checkOpenAttempts(userId),
         fetchPaymentProducts(),
       ]);
-      const [cat, ents, myAtts, lb] = await Promise.all([
+      const [cat, ents, myAtts, lb, refSum, mats] = await Promise.all([
         fetchCatalog(userId),
         fetchEntitlements(userId),
         fetchMyAttempts(userId),
         fetchLeaderboard(null),
+        fetchReferralDashboard(userId),
+        fetchStudyMaterials(userId),
       ]);
 
       setProfile(prof);
@@ -151,6 +165,8 @@ function AppShell() {
       setEntitlements(ents);
       setAttempts(myAtts);
       setLeaderboard(lb);
+      setReferralSummary(refSum);
+      setStudyMaterials(mats);
       setWorkspaceReady(true);
     } catch (err) {
       notifyRef.current.error(err.message || 'Gagal memuat data ruang kerja.');
@@ -247,10 +263,14 @@ function AppShell() {
       {session && workspaceReady && screen === 'exam' && activeExamTryout && (
         <CatExamRoom
           userId={session.user.id}
+          studentName={profile?.full_name || session.user.email || 'Peserta Nexora'}
           tryoutSummary={activeExamTryout}
           reviewAttempt={activeReviewAttempt}
           passingGrades={passingGrades}
           formationType={profile?.formation_type || 'umum'}
+          referralSummary={referralSummary}
+          studyMaterials={studyMaterials}
+          onRefreshMaterials={() => refreshWorkspace(session.user.id)}
           onExit={async () => {
             setScreen('student');
             setActiveExamTryout(null);
@@ -286,6 +306,8 @@ function AppShell() {
             attempts={attempts}
             leaderboard={leaderboard}
             paymentProducts={paymentProducts}
+            referralSummary={referralSummary}
+            studyMaterials={studyMaterials}
             passingGrades={passingGrades}
             openAttempt={openAttempt}
             onStartTryout={(tryout) => {
@@ -301,6 +323,7 @@ function AppShell() {
                   id: attemptRow.tryout_id,
                   title: attemptRow.tryouts?.title || 'Paket Tryout',
                   scoring_mode: attemptRow.tryouts?.scoring_mode || 'skd',
+                  is_free: Boolean(attemptRow.tryouts?.is_free),
                 }
               );
               setScreen('exam');

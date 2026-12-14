@@ -13,9 +13,12 @@ import {
   Send,
   Eraser,
   X,
+  Gift,
+  Share2,
 } from 'lucide-react';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
+import ReferralRewardModal from '../components/ReferralRewardModal.jsx';
 import { useFeedback } from '../components/FeedbackContext.jsx';
 import {
   loadExamSession,
@@ -37,10 +40,14 @@ function formatClock(totalSeconds) {
 
 export default function CatExamRoom({
   userId,
+  studentName = 'Peserta Nexora',
   tryoutSummary,
   reviewAttempt = null,
   passingGrades,
   formationType = 'umum',
+  referralSummary = null,
+  studyMaterials = [],
+  onRefreshMaterials,
   onExit,
 }) {
   const { notify, confirm } = useFeedback();
@@ -64,8 +71,9 @@ export default function CatExamRoom({
   const [submitting, setSubmitting] = useState(false);
   const [mobileOmrOpen, setMobileOmrOpen] = useState(false);
 
-  // Review filter state
+  // Review filter & Viral Reward popup state
   const [reviewFilter, setReviewFilter] = useState('semua'); // semua | evaluasi | kosong | benar
+  const [showRewardModal, setShowRewardModal] = useState(false);
 
   const offsetRef = useRef(0);
   const answersRef = useRef({});
@@ -172,6 +180,12 @@ export default function CatExamRoom({
         } else {
           notify.success('Jawaban berhasil dikumpulkan!');
         }
+        if (tryout?.is_free) {
+          setShowRewardModal(true);
+        }
+        if (onRefreshMaterials) {
+          onRefreshMaterials().catch(() => {});
+        }
       } catch (err) {
         autoSubmittedRef.current = false;
         notify.error(err.message || 'Gagal mengumpulkan jawaban. Coba sekali lagi.');
@@ -179,7 +193,7 @@ export default function CatExamRoom({
         setSubmitting(false);
       }
     },
-    [attempt, notify]
+    [attempt, notify, tryout?.is_free, onRefreshMaterials]
   );
 
   // Server-synced countdown timer
@@ -430,6 +444,16 @@ export default function CatExamRoom({
             <ThemeToggleButton compact />
             <button
               type="button"
+              className="btn btn-accent btn-sm"
+              onClick={() => setShowRewardModal(true)}
+            >
+              <Share2 size={14} />
+              <span>
+                <span className="cat-hide-mobile">Bagikan </span>Kartu Skor
+              </span>
+            </button>
+            <button
+              type="button"
               className="btn btn-outline btn-sm"
               onClick={() => setRunKey((k) => k + 1)}
             >
@@ -549,6 +573,36 @@ export default function CatExamRoom({
                   Gunakan filter di bawah untuk langsung meninjau soal yang masih keliru.
                 </p>
               )}
+
+              {/* Banner Aksi Klaim Bonus PDF & Share Hasil */}
+              <div
+                style={{
+                  marginTop: '16px',
+                  padding: '12px 14px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--bg-subtle)',
+                  border: '1px solid var(--line)',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>
+                  <strong style={{ color: 'var(--ink-primary)', display: 'block' }}>
+                    Ingin membuka Bonus PDF Rangkuman Materi?
+                  </strong>
+                  <span>Bagikan kartu hasilmu ke teman — otomatis membuka PDF saat 1 teman selesai Tryout Gratis!</span>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-accent btn-sm"
+                  onClick={() => setShowRewardModal(true)}
+                >
+                  <Gift size={14} /> Ambil Hadiah PDF
+                </button>
+              </div>
             </div>
           </motion.section>
 
@@ -659,6 +713,17 @@ export default function CatExamRoom({
             ))}
           </div>
         </main>
+
+        <ReferralRewardModal
+          open={showRewardModal}
+          onClose={() => setShowRewardModal(false)}
+          studentName={studentName}
+          tryout={tryout}
+          attempt={attempt}
+          skdVerdict={skdVerdict}
+          referralSummary={referralSummary}
+          studyMaterials={studyMaterials}
+        />
       </div>
     );
   }

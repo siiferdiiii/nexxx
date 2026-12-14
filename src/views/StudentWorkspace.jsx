@@ -23,7 +23,12 @@ import {
   ArrowUpRight,
   CheckCircle2,
   Sparkles,
+  Gift,
+  FileText,
+  Copy,
+  Share2,
 } from 'lucide-react';
+import { buildReferralLink } from '../lib/shareCard.js';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
 import LynkCheckoutModal from '../components/LynkCheckoutModal.jsx';
@@ -61,6 +66,7 @@ const NAV_GROUPS = [
     label: 'Akun & Akses',
     items: [
       { id: 'voucher', label: 'Beli Paket & Voucher', icon: Ticket },
+      { id: 'materials', label: 'Materi PDF & Referral', icon: Gift },
       { id: 'profile', label: 'Profil & Formasi', icon: UserCog },
     ],
   },
@@ -93,6 +99,8 @@ export default function StudentWorkspace({
   attempts,
   leaderboard,
   paymentProducts = [],
+  referralSummary = null,
+  studyMaterials = [],
   passingGrades,
   openAttempt,
   onStartTryout,
@@ -525,6 +533,7 @@ export default function StudentWorkspace({
                 {tab === 'history' && 'Evaluasi & Pembahasan'}
                 {tab === 'leaderboard' && 'Papan Peringkat Peserta'}
                 {tab === 'voucher' && 'Beli Paket & Tukar Voucher'}
+                {tab === 'materials' && 'Materi PDF & Program Referral'}
                 {tab === 'profile' && 'Profil & Acuan Formasi'}
               </h1>
             </div>
@@ -1622,6 +1631,256 @@ export default function StudentWorkspace({
                     </p>
                   </section>
                 </div>
+              </motion.div>
+            )}
+
+            {/* ==============================================================
+                TAB 5B: MATERI PDF & PROGRAM REFERRAL (OPSI A)
+               ============================================================== */}
+            {tab === 'materials' && (
+              <motion.div
+                key="tab-materials"
+                initial={{ opacity: 0, y: 10 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -8 }}
+                transition={{ duration: 0.18 }}
+                style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}
+              >
+                {(() => {
+                  const refCode = referralSummary?.referral_code || '';
+                  const refLink = buildReferralLink(refCode);
+                  const qCount = Number(referralSummary?.qualified_count || 0);
+                  const regCount = Number(referralSummary?.registered_count || 0);
+                  const refItems = referralSummary?.items || [];
+                  const shareMsg = `Yuk coba simulasi Tryout SKD CPNS gratis di Nexora! Ada pembahasan rinci per soal, skor CAT BKN, & hitung passing grade resmi. Daftar lewat link undanganku ini:\n${refLink}`;
+
+                  return (
+                    <>
+                      {/* Hero Referral & Link Undangan */}
+                      <section
+                        className="ws-panel ws-panel-strong"
+                        style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
+                          <div>
+                            <span className="tag tag-accent mono" style={{ marginBottom: '6px' }}>
+                              AJAK TEMAN · BUKA BONUS PDF
+                            </span>
+                            <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
+                              Bagikan Link Undangan & Buka PDF Materi SKD CPNS
+                            </h2>
+                            <p style={{ marginTop: '4px', color: 'var(--ink-secondary)', fontSize: '13.5px', maxWidth: '66ch' }}>
+                              Teman yang mendaftar lewat link kamu otomatis tercatat tanpa mengisi kode manual. Begitu mereka <strong>menyelesaikan minimal 1 Tryout Gratis</strong>, akses PDF materi langsung terbuka otomatis!
+                            </p>
+                          </div>
+
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <span className="tag tag-emerald mono">
+                              {qCount} Teman Aktif (Selesai Tryout)
+                            </span>
+                            {regCount > 0 && (
+                              <span className="tag tag-amber mono">
+                                {regCount} Menunggu Tryout
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <div
+                          style={{
+                            display: 'flex',
+                            gap: '8px',
+                            alignItems: 'center',
+                            flexWrap: 'wrap',
+                            padding: '10px 12px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--bg-subtle)',
+                            border: '1px solid var(--line)',
+                          }}
+                        >
+                          <code
+                            className="mono"
+                            style={{ fontSize: '13px', fontWeight: 700, flex: 1, minWidth: '200px', wordBreak: 'break-all' }}
+                          >
+                            {refLink}
+                          </code>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={async () => {
+                              try {
+                                await navigator.clipboard.writeText(refLink);
+                                notify.success('Link referral disalin!');
+                              } catch {
+                                notify.info('Salin manual link: ' + refLink);
+                              }
+                            }}
+                          >
+                            <Copy size={13} /> Salin Link
+                          </button>
+                          <a
+                            href={`https://wa.me/?text=${encodeURIComponent(shareMsg)}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="btn btn-accent btn-sm"
+                          >
+                            <Share2 size={13} /> Bagikan ke WA
+                          </a>
+                        </div>
+                      </section>
+
+                      {/* Daftar Bonus PDF Materi */}
+                      <section style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <h3 style={{ fontSize: '18px', fontWeight: 800 }}>
+                            Daftar Bonus PDF Rangkuman Materi ({studyMaterials.filter((m) => m.unlocked).length}/{studyMaterials.length} Terbuka)
+                          </h3>
+                          <button
+                            type="button"
+                            className="btn btn-subtle btn-sm"
+                            onClick={onRefreshAll}
+                          >
+                            <RotateCcw size={13} /> Segarkan Status
+                          </button>
+                        </div>
+
+                        {studyMaterials.length === 0 ? (
+                          <div className="ws-panel" style={{ color: 'var(--ink-secondary)', fontSize: '14px' }}>
+                            Belum ada bonus PDF materi yang ditambahkan oleh Admin.
+                          </div>
+                        ) : (
+                          <div
+                            style={{
+                              display: 'grid',
+                              gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 280px), 1fr))',
+                              gap: '14px',
+                            }}
+                          >
+                            {studyMaterials.map((mat) => {
+                              const hasFile = Boolean((mat.file_url || '').trim());
+                              return (
+                                <article
+                                  key={mat.id}
+                                  className="ws-panel"
+                                  style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}
+                                >
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
+                                    <span className="tag tag-cobalt mono">
+                                      {categoryLabel(mat.category)}
+                                    </span>
+                                    {mat.unlocked ? (
+                                      <span className="tag tag-emerald">
+                                        <CheckCircle2 size={12} /> Terbuka
+                                      </span>
+                                    ) : (
+                                      <span className="tag tag-amber">
+                                        <Lock size={12} /> Perlu {mat.required_referrals} Teman Aktif
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div>
+                                    <strong style={{ fontSize: '16px', display: 'block', lineHeight: 1.35 }}>
+                                      {mat.title}
+                                    </strong>
+                                    {mat.description && (
+                                      <p style={{ marginTop: '5px', fontSize: '13px', color: 'var(--ink-secondary)' }}>
+                                        {mat.description}
+                                      </p>
+                                    )}
+                                  </div>
+
+                                  <div style={{ marginTop: 'auto', paddingTop: '6px' }}>
+                                    {mat.unlocked ? (
+                                      hasFile ? (
+                                        <a
+                                          href={mat.file_url}
+                                          target="_blank"
+                                          rel="noopener noreferrer"
+                                          className="btn btn-primary btn-sm"
+                                          style={{ width: '100%' }}
+                                        >
+                                          <FileText size={14} /> Buka / Unduh PDF <ArrowUpRight size={14} />
+                                        </a>
+                                      ) : (
+                                        <div
+                                          style={{
+                                            padding: '8px 10px',
+                                            borderRadius: 'var(--radius-xs)',
+                                            background: 'var(--bg-subtle)',
+                                            fontSize: '12.5px',
+                                            color: 'var(--ink-muted)',
+                                          }}
+                                        >
+                                          Akses kamu sudah terbuka! Admin sedang melampirkan tautan file PDF ini.
+                                        </div>
+                                      )
+                                    ) : (
+                                      <a
+                                        href={`https://wa.me/?text=${encodeURIComponent(shareMsg)}`}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="btn btn-outline btn-sm"
+                                        style={{ width: '100%' }}
+                                      >
+                                        <Share2 size={14} /> Ajak {Math.max(1, (mat.required_referrals || 1) - qCount)} Teman Lagi
+                                      </a>
+                                    )}
+                                  </div>
+                                </article>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </section>
+
+                      {/* Riwayat Teman yang Mendaftar Lewat Link Kamu */}
+                      <section className="ws-panel" style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <h3 style={{ fontSize: '16.5px', fontWeight: 800 }}>
+                          Teman yang Terhubung Lewat Undanganmu ({refItems.length})
+                        </h3>
+                        {refItems.length === 0 ? (
+                          <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
+                            Belum ada teman yang mendaftar lewat link undanganmu. Bagikan hasil tryout gratis ke WhatsApp agar temanmu ikut mencoba!
+                          </p>
+                        ) : (
+                          <ul style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                            {refItems.map((it) => (
+                              <li
+                                key={it.id}
+                                style={{
+                                  display: 'flex',
+                                  justifyContent: 'space-between',
+                                  alignItems: 'center',
+                                  gap: '10px',
+                                  flexWrap: 'wrap',
+                                  padding: '10px 12px',
+                                  borderRadius: 'var(--radius-sm)',
+                                  background: 'var(--bg-subtle)',
+                                }}
+                              >
+                                <div>
+                                  <strong style={{ fontSize: '14px', display: 'block' }}>
+                                    {it.full_name}
+                                  </strong>
+                                  <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+                                    Daftar {formatDate(it.created_at)}
+                                    {it.qualified_at ? ` · Selesai Tryout ${formatDate(it.qualified_at)}` : ''}
+                                  </span>
+                                </div>
+                                {it.status === 'qualified' ? (
+                                  <span className="tag tag-emerald">Aktif ✓ (Selesai Tryout)</span>
+                                ) : (
+                                  <span className="tag tag-amber">Menunggu Selesai Tryout Gratis</span>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </section>
+                    </>
+                  );
+                })()}
               </motion.div>
             )}
 

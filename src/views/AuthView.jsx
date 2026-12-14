@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, Eye, EyeOff, KeyRound, Play, Shield, Sparkles } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, Gift, KeyRound, Play, Shield, Sparkles } from 'lucide-react';
 import {
   signIn,
   signUp,
   requestPasswordReset,
   updateAccountPassword,
   isDemoModeActive,
+  getPendingReferralCode,
 } from '../lib/api.js';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
@@ -27,6 +28,7 @@ export default function AuthView({
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState(null);
+  const [pendingRef] = useState(() => getPendingReferralCode());
 
   useEffect(() => {
     setMode(initialMode);
@@ -96,7 +98,7 @@ export default function AuthView({
     setBusy(true);
     try {
       if (isRegister) {
-        const res = await signUp({ fullName, email, password });
+        const res = await signUp({ fullName, email, password, referralCode: pendingRef });
         if (res.requiresVerification) {
           setNotice({
             type: 'ok',
@@ -279,6 +281,27 @@ export default function AuthView({
             onSubmit={handleSubmit}
             style={{ marginTop: '18px', display: 'flex', flexDirection: 'column', gap: '14px' }}
           >
+            {isRegister && pendingRef && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '8px',
+                  padding: '9px 12px',
+                  borderRadius: 'var(--radius-sm)',
+                  background: 'var(--emerald-soft)',
+                  border: '1px solid var(--emerald)',
+                  fontSize: '12.5px',
+                  fontWeight: 600,
+                }}
+              >
+                <Gift size={15} style={{ color: 'var(--emerald)', flexShrink: 0 }} />
+                <span>
+                  Terdaftar lewat undangan teman (<code className="mono">{pendingRef}</code>) — otomatis aktif!
+                </span>
+              </div>
+            )}
+
             {isRegister && (
               <div className="field">
                 <label className="field-label" htmlFor="auth-fullname">

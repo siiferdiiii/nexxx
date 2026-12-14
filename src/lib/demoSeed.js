@@ -1,5 +1,41 @@
 import { DEFAULT_PASSING_GRADES } from './scoring.js';
 
+export const DEFAULT_STUDY_MATERIALS = [
+  {
+    id: 'mat-cpns-1',
+    title: 'Rangkuman Pilar Negara & Pasal Kunci UUD 1945',
+    description:
+      'Ringkasan padat sila Pancasila, amandemen UUD 1945, kewenangan lembaga negara, dan catatan sejarah pergerakan nasional.',
+    category: 'cpns',
+    file_url: '',
+    required_referrals: 1,
+    is_active: true,
+    sort_order: 1,
+  },
+  {
+    id: 'mat-cpns-2',
+    title: 'Cheat Sheet Rumus Cepat & Pola Deret TIU SKD',
+    description:
+      'Kumpulan trik cepat pecahan istimewa, perbandingan senilai/berbalik nilai, silogisme, serta pola deret angka bertingkat.',
+    category: 'cpns',
+    file_url: '',
+    required_referrals: 1,
+    is_active: true,
+    sort_order: 2,
+  },
+  {
+    id: 'mat-cpns-3',
+    title: 'Panduan Memilih Opsi Skor 5 pada 6 Aspek TKP',
+    description:
+      'Bedah kata kunci pembeda opsi bernilai 4 vs 5 untuk Pelayanan Publik, Jejaring Kerja, Sosial Budaya, TIK, Profesionalisme & Anti-Radikalisme.',
+    category: 'cpns',
+    file_url: '',
+    required_referrals: 1,
+    is_active: true,
+    sort_order: 3,
+  },
+];
+
 export const DEFAULT_PAYMENT_PRODUCTS = [
   {
     id: 'prod-to-cpns-02',
@@ -495,6 +531,7 @@ export function createInitialDemoState() {
       role: 'student',
       formation_type: 'umum',
       target_exam: 'cpns',
+      referral_code: 'NXR-RAKA26',
       created_at: iso(-86400000 * 12),
       last_sign_in_at: iso(-3600000),
     },
@@ -505,6 +542,7 @@ export function createInitialDemoState() {
       role: 'admin',
       formation_type: 'umum',
       target_exam: 'cpns',
+      referral_code: 'NXR-ADMIN1',
       created_at: iso(-86400000 * 30),
       last_sign_in_at: iso(-600000),
     },
@@ -677,6 +715,8 @@ export function createInitialDemoState() {
     entitlements: [],
     paymentProducts: DEFAULT_PAYMENT_PRODUCTS,
     paymentOrders: [],
+    referrals: [],
+    studyMaterials: DEFAULT_STUDY_MATERIALS,
     attempts,
   };
 }
