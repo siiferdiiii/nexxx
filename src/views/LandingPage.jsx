@@ -9,6 +9,7 @@ import {
   ChevronDown,
   Menu,
   X,
+  ArrowRight,
   ArrowUpRight,
   Play,
   ShieldCheck,
@@ -24,7 +25,7 @@ import {
   buildWaUrl,
   isSupabaseConfigured,
 } from '../lib/supabase.js';
-import { fetchPaymentProducts } from '../lib/api.js';
+import { compareLandingPackages, fetchPublicLandingPackages } from '../lib/api.js';
 import { DEFAULT_PAYMENT_PRODUCTS } from '../lib/demoSeed.js';
 import './LandingPage.css';
 
@@ -206,12 +207,12 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
   // Catalog filter & live payment products
   const [catFilter, setCatFilter] = useState('semua');
   const [products, setProducts] = useState(() =>
-    isSupabaseConfigured ? [] : DEFAULT_PAYMENT_PRODUCTS
+    isSupabaseConfigured ? [] : [...DEFAULT_PAYMENT_PRODUCTS].sort(compareLandingPackages)
   );
   const [checkoutProd, setCheckoutProd] = useState(null);
 
   useEffect(() => {
-    fetchPaymentProducts()
+    fetchPublicLandingPackages()
       .then((list) => {
         if (Array.isArray(list)) setProducts(list);
       })
@@ -226,10 +227,11 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
   const isFlagged = Boolean(sampleFlags[activeSample.id]);
 
   const filteredPackages = useMemo(() => {
-    if (catFilter === 'semua') return products;
-    return products.filter(
-      (p) => (p.tryouts?.category || p.category) === catFilter
-    );
+    const base =
+      catFilter === 'semua'
+        ? products
+        : products.filter((p) => (p.tryouts?.category || p.category) === catFilter);
+    return [...base].sort(compareLandingPackages);
   }, [catFilter, products]);
 
   useLayoutEffect(() => {
@@ -974,21 +976,26 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
             ) : (
               <div className="ed-packages-grid">
                 {filteredPackages.map((prod) => {
+                  const isFreePkg = Boolean(prod.is_free || Number(prod.price_idr || 0) <= 0);
                   const hasLynkUrl = Boolean((prod.checkout_url || '').trim());
                   const waOrderUrl = buildWaUrl(
                     `Halo Admin Nexora, saya ingin membeli paket "${prod.display_name}" (${prod.duration_days} hari, ${rupiah(prod.price_idr)}).`
                   );
                   const featList = Array.isArray(prod.features) ? prod.features : [];
+                  const pkgCategory = String(prod.tryouts?.category || prod.category || 'umum').toUpperCase();
+                  const pkgDurationMin = prod.tryouts?.duration_minutes || 90;
 
                   return (
                     <article
-                      key={prod.product_code}
+                      key={prod.id || prod.product_code}
                       className={`ed-pkg-card js-pkg-card ${prod.is_featured ? 'is-featured' : ''}`}
                     >
                       <div className="ed-pkg-banner">
                         <div>
                           <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 700 }}>
-                            KODE PAKET · {prod.product_code} · {prod.duration_days} HARI
+                            {isFreePkg
+                              ? `PAKET GRATIS · ${pkgCategory} · ${pkgDurationMin} MENIT`
+                              : `KODE PAKET · ${prod.product_code} · ${prod.duration_days} HARI`}
                           </span>
                           <h3 style={{ fontSize: '19.5px', fontWeight: 800, marginTop: '4px' }}>
                             {prod.display_name}
@@ -999,13 +1006,28 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                             </p>
                           )}
                         </div>
-                        {prod.is_featured && <span className="tag tag-accent">Utama</span>}
+                        {isFreePkg ? (
+                          <span className="tag tag-emerald">Gratis</span>
+                        ) : (
+                          prod.is_featured && <span className="tag tag-accent">Utama</span>
+                        )}
                       </div>
 
                       <div className="ed-pkg-body">
                         <div className="ed-pkg-price">
-                          <strong>{rupiah(prod.price_idr)}</strong>
-                          {prod.strike_price_idr && <s>{rupiah(prod.strike_price_idr)}</s>}
+                          {isFreePkg ? (
+                            <>
+                              <strong style={{ color: 'var(--emerald)' }}>Gratis</strong>
+                              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink-muted)' }}>
+                                Rp 0 · Tanpa Voucher
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <strong>{rupiah(prod.price_idr)}</strong>
+                              {prod.strike_price_idr && <s>{rupiah(prod.strike_price_idr)}</s>}
+                            </>
+                          )}
                         </div>
 
                         <ul className="ed-pkg-features">
@@ -1017,7 +1039,18 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                           ))}
                         </ul>
 
-                        {hasLynkUrl ? (
+                        {isFreePkg ? (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              isSupabaseConfigured ? onOpenAuth('daftar') : onQuickDemo('student')
+                            }
+                            className="btn btn-primary"
+                            style={{ width: '100%', marginTop: '8px' }}
+                          >
+                            Mulai Tryout Gratis <ArrowRight size={15} />
+                          </button>
+                        ) : hasLynkUrl ? (
                           <button
                             type="button"
                             onClick={() => setCheckoutProd(prod)}

@@ -1354,6 +1354,107 @@ export async function fetchPaymentProducts({ includeInactive = false } = {}) {
   );
 }
 
+function buildFreeTryoutFeatures(tryout, questionCount = null) {
+  const dur = Number(tryout.duration_minutes || 90);
+  const diff = tryout.difficulty || 'Mudah–Sedang';
+  const countPrefix = questionCount ? `${questionCount} butir soal · ` : '';
+
+  if (tryout.scoring_mode === 'skd') {
+    return [
+      `${countPrefix}Durasi ${dur} menit · Level ${diff}`,
+      'Penilaian presisi CAT BKN (TWK/TIU +5, TKP skala 1–5)',
+      'Evaluasi Passing Grade & kartu skor instan',
+      'Bonus akses PDF Materi Belajar lewat link referral',
+    ];
+  }
+  return [
+    `${countPrefix}Durasi ${dur} menit · Level ${diff}`,
+    'Simulasi CAT otomatis dengan timer server anti-reset',
+    'Pembahasan lengkap & papan peringkat peserta',
+  ];
+}
+
+function mapFreeTryoutToPackage(tryout, questionCount = null) {
+  return {
+    id: `free-${tryout.id}`,
+    tryout_id: tryout.id,
+    product_code: 'GRATIS',
+    display_name: tryout.title,
+    subtitle: tryout.subtitle || '',
+    category: tryout.category,
+    duration_days: 0,
+    price_idr: 0,
+    strike_price_idr: null,
+    is_free: true,
+    is_featured: false,
+    checkout_url: '',
+    features: buildFreeTryoutFeatures(tryout, questionCount),
+    sort_order: -100,
+    created_at: tryout.created_at || null,
+    tryouts: tryout,
+  };
+}
+
+export function compareLandingPackages(a, b) {
+  const aFree = Boolean(a?.is_free || Number(a?.price_idr || 0) <= 0);
+  const bFree = Boolean(b?.is_free || Number(b?.price_idr || 0) <= 0);
+  if (aFree !== bFree) return aFree ? -1 : 1;
+
+  if (aFree && bFree) {
+    const aTime = a?.created_at ? new Date(a.created_at).getTime() : 0;
+    const bTime = b?.created_at ? new Date(b.created_at).getTime() : 0;
+    if (aTime !== bTime) return bTime - aTime;
+    return String(a?.display_name || '').localeCompare(String(b?.display_name || ''), 'id');
+  }
+
+  const priceDiff = Number(a?.price_idr || 0) - Number(b?.price_idr || 0);
+  if (priceDiff !== 0) return priceDiff;
+
+  const orderDiff = Number(a?.sort_order ?? 999) - Number(b?.sort_order ?? 999);
+  if (orderDiff !== 0) return orderDiff;
+
+  return String(a?.display_name || '').localeCompare(String(b?.display_name || ''), 'id');
+}
+
+export async function fetchPublicLandingPackages() {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const freePackages = (store.tryouts || [])
+      .filter((t) => t.is_published && t.is_free)
+      .map((t) => {
+        const qCount = (store.questions || []).filter((q) => q.tryout_id === t.id).length || null;
+        return mapFreeTryoutToPackage(t, qCount);
+      });
+    const paidPackages = await fetchPaymentProducts();
+    return [...freePackages, ...paidPackages].sort(compareLandingPackages);
+  }
+
+  const [paidResult, freeResult] = await Promise.allSettled([
+    fetchPaymentProducts(),
+    supabase
+      .from('tryouts')
+      .select('id, title, subtitle, category, scoring_mode, difficulty, duration_minutes, is_free, is_published, created_at')
+      .eq('is_published', true)
+      .eq('is_free', true)
+      .order('created_at', { ascending: false }),
+  ]);
+
+  const paidPackages =
+    paidResult.status === 'fulfilled' && Array.isArray(paidResult.value) ? paidResult.value : [];
+
+  const freeRows =
+    freeResult.status === 'fulfilled' && !freeResult.value?.error && Array.isArray(freeResult.value?.data)
+      ? freeResult.value.data
+      : [];
+
+  const paidTryoutIds = new Set(paidPackages.map((p) => p.tryout_id).filter(Boolean));
+  const freePackages = freeRows
+    .filter((t) => !paidTryoutIds.has(t.id))
+    .map((t) => mapFreeTryoutToPackage(t, null));
+
+  return [...freePackages, ...paidPackages].sort(compareLandingPackages);
+}
+
 export async function claimPendingOrders() {
   if (isDemoModeActive()) return 0;
   try {
