@@ -1,46 +1,14 @@
-.adm-page {
-  min-height: 100vh;
-  background: var(--bg-paper);
-  color: var(--ink-primary);
-}
-
-.adm-header {
-  position: sticky;
-  top: 0;
-  z-index: 50;
-  background: var(--nav-glass);
-  backdrop-filter: blur(10px);
-  border-bottom: 1.5px solid var(--line-strong);
-}
-
-.adm-header-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 12px 24px;
-  max-width: 1200px;
-  margin: 0 auto;
-}
-
-.adm-tabs-desktop {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.adm-tabs-mobile-wrap {
-  display: none;
-}
-
 .adm-main {
   width: 100%;
-  max-width: 1200px;
-  margin: 0 auto;
-  padding: 28px 24px 72px;
+  max-width: 1180px;
+  padding: 28px 32px 64px;
   display: flex;
   flex-direction: column;
   gap: 24px;
+}
+
+.adm-topbar-role {
+  display: none;
 }
 
 .adm-page-head {
@@ -116,25 +84,8 @@
 }
 
 @media (max-width: 960px) {
-  .adm-tabs-desktop {
-    display: none;
-  }
-
-  .adm-tabs-mobile-wrap {
-    display: flex;
-    gap: 8px;
-    overflow-x: auto;
-    padding: 0 16px 10px;
-    scrollbar-width: none;
-    -ms-overflow-style: none;
-  }
-
-  .adm-tabs-mobile-wrap::-webkit-scrollbar {
-    display: none;
-  }
-
-  .adm-header-top {
-    padding: 10px 16px;
+  .adm-topbar-role {
+    display: inline-flex;
   }
 
   .adm-back-text-full {
@@ -142,7 +93,7 @@
   }
 
   .adm-main {
-    padding: 18px 16px 64px;
+    padding: 18px 16px 56px;
     gap: 18px;
   }
 
