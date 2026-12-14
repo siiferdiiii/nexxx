@@ -82,6 +82,7 @@ export default function CatExamRoom({
   // Review filter & Viral Reward popup state
   const [reviewFilter, setReviewFilter] = useState('semua'); // semua | evaluasi | kosong | benar
   const [showRewardModal, setShowRewardModal] = useState(false);
+  const [prepStep, setPrepStep] = useState(0); // 3 -> 2 -> 1 -> 0 preparation countdown
   const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
   const fsSupported = isFullscreenSupported();
 
@@ -154,6 +155,7 @@ export default function CatExamRoom({
         setReviewMap(res.reviewMap || {});
         setCurrentIdx(initPos);
         setSubtestFilter('SEMUA');
+        setPrepStep(!isReview && !res.attempt?.finished_at && (res.questions?.length || 0) > 0 ? 3 : 0);
         setLoading(false);
       } catch (err) {
         if (!cancelled) {
@@ -250,6 +252,15 @@ export default function CatExamRoom({
     return () => clearInterval(interval);
   }, [attempt, finalizeAttempt]);
 
+  // 3-2-1 preparation countdown when entering active exam
+  useEffect(() => {
+    if (prepStep <= 0) return undefined;
+    const t = setTimeout(() => {
+      setPrepStep((prev) => Math.max(0, prev - 1));
+    }, 1000);
+    return () => clearTimeout(t);
+  }, [prepStep]);
+
   const currentQuestion = questions[currentIdx];
 
   const selectOption = useCallback(
@@ -303,7 +314,7 @@ export default function CatExamRoom({
 
   // Keyboard shortcuts during active exam
   useEffect(() => {
-    if (loading || !attempt || attempt.finished_at || !currentQuestion) return undefined;
+    if (loading || prepStep > 0 || !attempt || attempt.finished_at || !currentQuestion) return undefined;
 
     const onKeyDown = (e) => {
       const tag = document.activeElement?.tagName;
@@ -337,6 +348,7 @@ export default function CatExamRoom({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
     loading,
+    prepStep,
     attempt,
     currentQuestion,
     currentIdx,
@@ -830,6 +842,44 @@ export default function CatExamRoom({
     </>
   );
 
+  if (prepStep > 0) {
+    return (
+      <div className="cat-room cat-prep-screen" role="status" aria-live="polite">
+        <motion.div
+          className="cat-prep-card"
+          initial={{ opacity: 0, scale: 0.96 }}
+          animate={{ opacity: 1, scale: 1 }}
+          transition={{ duration: 0.2 }}
+        >
+          <span className="tag tag-cobalt mono">PERSIAPAN UJIAN CAT</span>
+          <h2 className="cat-prep-title">{tryout.title}</h2>
+          <p className="cat-prep-meta mono">
+            {questions.length} Soal · {tryout.duration_minutes || 90} Menit
+          </p>
+
+          <div className="cat-prep-ring">
+            <AnimatePresence mode="wait">
+              <motion.span
+                key={prepStep}
+                className="cat-prep-digit mono"
+                initial={{ opacity: 0, scale: 1.4 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.7 }}
+                transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+              >
+                {prepStep}
+              </motion.span>
+            </AnimatePresence>
+          </div>
+
+          <p className="cat-prep-hint">
+            Tarik napas sejenak, lembar soal akan dibuka dalam {prepStep} detik...
+          </p>
+        </motion.div>
+      </div>
+    );
+  }
+
   return (
     <div className="cat-room">
       {/* Sticky Topbar */}
@@ -1066,39 +1116,9 @@ export default function CatExamRoom({
               className="btn btn-subtle"
               disabled={currentIdx === 0}
               onClick={() => goToIndex(currentIdx - 1)}
-              aria-label="Soal sebelumnya"
             >
-              <ArrowLeft size={16} />
-              <span className="cat-hide-mobile">Sebelumnya</span>
+              <ArrowLeft size={16} /> Sebelumnya
             </button>
-
-            <div className="cat-stage-mobile-mid">
-              <button
-                type="button"
-                className="btn btn-outline btn-sm"
-                onClick={() => setMobileOmrOpen(true)}
-                aria-label="Buka daftar nomor soal"
-                style={{ minHeight: '42px', padding: '0 12px' }}
-              >
-                <Grid size={15} /> {answeredCount}/{questions.length}
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleFlag(currentQuestion.id)}
-                aria-label={isCurrentFlagged ? 'Hapus tanda ragu-ragu' : 'Tandai ragu-ragu'}
-                className="btn btn-sm"
-                style={{
-                  minHeight: '42px',
-                  padding: '0 12px',
-                  background: isCurrentFlagged ? 'var(--amber)' : 'var(--amber-soft)',
-                  color: isCurrentFlagged ? '#ffffff' : 'var(--amber)',
-                  borderColor: 'var(--amber)',
-                }}
-              >
-                <Flag size={15} />
-              </button>
-            </div>
 
             {currentIdx < questions.length - 1 ? (
               <button
@@ -1106,9 +1126,7 @@ export default function CatExamRoom({
                 className="btn btn-primary"
                 onClick={() => goToIndex(currentIdx + 1)}
               >
-                <span className="cat-hide-mobile">Soal Berikutnya</span>
-                <span className="cat-show-mobile-inline">Lanjut</span>
-                <ArrowRight size={16} />
+                Soal Berikutnya <ArrowRight size={16} />
               </button>
             ) : (
               <button
@@ -1117,13 +1135,7 @@ export default function CatExamRoom({
                 disabled={submitting}
                 onClick={handleRequestSubmit}
               >
-                <Send size={15} />{' '}
-                {submitting ? 'Mengumpulkan...' : (
-                  <>
-                    <span className="cat-hide-mobile">Kumpulkan Jawaban</span>
-                    <span className="cat-show-mobile-inline">Selesai</span>
-                  </>
-                )}
+                <Send size={15} /> {submitting ? 'Mengumpulkan...' : 'Kumpulkan Jawaban'}
               </button>
             )}
           </div>
@@ -1156,6 +1168,66 @@ export default function CatExamRoom({
             <Send size={15} /> {submitting ? 'Memproses...' : 'Kumpulkan Ujian'}
           </button>
         </aside>
+      </div>
+
+      {/* Mobile Sticky Bottom Dock (elevated above bottom edge) */}
+      <div className="cat-mobile-bar">
+        <button
+          type="button"
+          className="btn btn-subtle btn-sm"
+          disabled={currentIdx === 0}
+          onClick={() => goToIndex(currentIdx - 1)}
+          aria-label="Soal sebelumnya"
+          style={{ padding: '0 12px', minHeight: '42px' }}
+        >
+          <ArrowLeft size={16} />
+        </button>
+
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          onClick={() => setMobileOmrOpen(true)}
+          style={{ flex: 1, minHeight: '42px' }}
+        >
+          <Grid size={15} /> {answeredCount}/{questions.length}
+        </button>
+
+        <button
+          type="button"
+          onClick={() => toggleFlag(currentQuestion.id)}
+          aria-label={isCurrentFlagged ? 'Hapus tanda ragu-ragu' : 'Tandai ragu-ragu'}
+          className="btn btn-sm"
+          style={{
+            padding: '0 12px',
+            minHeight: '42px',
+            background: isCurrentFlagged ? 'var(--amber)' : 'var(--amber-soft)',
+            color: isCurrentFlagged ? '#ffffff' : 'var(--amber)',
+            borderColor: 'var(--amber)',
+          }}
+        >
+          <Flag size={15} />
+        </button>
+
+        {currentIdx < questions.length - 1 ? (
+          <button
+            type="button"
+            className="btn btn-primary btn-sm"
+            onClick={() => goToIndex(currentIdx + 1)}
+            style={{ minHeight: '42px', padding: '0 14px' }}
+          >
+            Lanjut <ArrowRight size={15} />
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-accent btn-sm"
+            disabled={submitting}
+            onClick={handleRequestSubmit}
+            style={{ minHeight: '42px', padding: '0 14px' }}
+          >
+            <Send size={14} /> Selesai
+          </button>
+        )}
       </div>
 
       {/* Mobile OMR Sheet */}
