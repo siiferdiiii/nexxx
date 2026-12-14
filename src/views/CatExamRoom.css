@@ -1,9 +1,15 @@
 .cat-room {
   min-height: 100vh;
+  min-height: 100dvh;
   background: var(--bg-paper);
   color: var(--ink-primary);
   display: flex;
   flex-direction: column;
+}
+
+:fullscreen,
+::backdrop {
+  background-color: var(--bg-paper);
 }
 
 .cat-topbar {
@@ -385,8 +391,8 @@
 
 @media (max-width: 720px) {
   .cat-topbar {
-    padding: 10px 14px;
-    gap: 8px;
+    padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px;
+    gap: 6px;
   }
 
   .cat-hide-mobile {
@@ -394,8 +400,8 @@
   }
 
   .cat-timer-pill {
-    padding: 7px 11px;
-    font-size: 15px;
+    padding: 6px 10px;
+    font-size: 14px;
   }
 
   .cat-mobile-tools {
@@ -403,15 +409,39 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 14px;
+    padding: 6px 12px;
     background: var(--bg-subtle);
     border-bottom: 1px solid var(--line);
-    font-size: 12px;
+    font-size: 11.5px;
+  }
+
+  .cat-layout {
+    padding: 10px 10px calc(80px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .cat-stage {
+    padding: 14px 14px;
+    border-radius: var(--radius-md);
+  }
+
+  .cat-q-header {
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+    gap: 8px;
+  }
+
+  .cat-q-body {
+    margin-bottom: 14px;
+    line-height: 1.58;
+  }
+
+  .cat-options {
+    gap: 8px;
   }
 
   .cat-opt-btn {
-    padding: 12px 13px;
-    gap: 11px;
+    padding: 11px 12px;
+    gap: 10px;
   }
 
   .cat-result-wrap {

@@ -15,11 +15,19 @@ import {
   X,
   Gift,
   Share2,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
 import ReferralRewardModal from '../components/ReferralRewardModal.jsx';
 import { useFeedback } from '../components/FeedbackContext.jsx';
+import {
+  enterFullscreenSync,
+  exitFullscreenSafe,
+  isFullscreenActive,
+  isFullscreenSupported,
+} from '../lib/fullscreen.js';
 import {
   loadExamSession,
   saveExamProgress,
@@ -74,6 +82,32 @@ export default function CatExamRoom({
   // Review filter & Viral Reward popup state
   const [reviewFilter, setReviewFilter] = useState('semua'); // semua | evaluasi | kosong | benar
   const [showRewardModal, setShowRewardModal] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
+  const fsSupported = isFullscreenSupported();
+
+  useEffect(() => {
+    const syncFs = () => setIsFullscreen(isFullscreenActive());
+    document.addEventListener('fullscreenchange', syncFs);
+    document.addEventListener('webkitfullscreenchange', syncFs);
+    return () => {
+      document.removeEventListener('fullscreenchange', syncFs);
+      document.removeEventListener('webkitfullscreenchange', syncFs);
+      exitFullscreenSafe();
+    };
+  }, []);
+
+  const handleToggleFullscreen = () => {
+    if (isFullscreenActive()) {
+      exitFullscreenSafe();
+    } else {
+      enterFullscreenSync();
+    }
+  };
+
+  const handleExitExam = async () => {
+    await exitFullscreenSafe();
+    if (onExit) await onExit();
+  };
 
   const offsetRef = useRef(0);
   const answersRef = useRef({});
@@ -183,6 +217,7 @@ export default function CatExamRoom({
         if (tryout?.is_free) {
           setShowRewardModal(true);
         }
+        exitFullscreenSafe();
         if (onRefreshMaterials) {
           onRefreshMaterials().catch(() => {});
         }
@@ -366,7 +401,7 @@ export default function CatExamRoom({
           <AlertCircle size={32} style={{ color: 'var(--crimson)', marginBottom: '8px' }} />
           <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Gagal Membuka Sesi Ujian</h2>
           <p style={{ marginTop: '8px', color: 'var(--ink-secondary)' }}>{fatalError}</p>
-          <button type="button" className="btn btn-primary" style={{ marginTop: '18px' }} onClick={onExit}>
+          <button type="button" className="btn btn-primary" style={{ marginTop: '18px' }} onClick={handleExitExam}>
             Kembali ke Dashboard
           </button>
         </div>
@@ -382,7 +417,7 @@ export default function CatExamRoom({
           <p style={{ marginTop: '8px', color: 'var(--ink-secondary)' }}>
             Admin belum menambahkan butir soal ke dalam paket simulasi ini.
           </p>
-          <button type="button" className="btn btn-primary" style={{ marginTop: '18px' }} onClick={onExit}>
+          <button type="button" className="btn btn-primary" style={{ marginTop: '18px' }} onClick={handleExitExam}>
             Kembali ke Dashboard
           </button>
         </div>
@@ -432,7 +467,7 @@ export default function CatExamRoom({
             <span className="cat-hide-mobile">
               <BrandLogo size={30} showText={false} />
             </span>
-            <button type="button" className="btn btn-subtle btn-sm" onClick={onExit}>
+            <button type="button" className="btn btn-subtle btn-sm" onClick={handleExitExam}>
               <ArrowLeft size={15} />
               <span>
                 Kembali<span className="cat-hide-mobile"> ke Ruang Kerja</span>
@@ -806,7 +841,7 @@ export default function CatExamRoom({
           <button
             type="button"
             className="btn btn-subtle btn-sm"
-            onClick={onExit}
+            onClick={handleExitExam}
             title="Keluar sementara (waktu tetap berjalan & jawaban tersimpan)"
           >
             <ArrowLeft size={15} />
@@ -875,6 +910,19 @@ export default function CatExamRoom({
             <Clock size={15} />
             <span>{formatClock(secondsLeft)}</span>
           </div>
+
+          {fsSupported && (
+            <button
+              type="button"
+              className="btn btn-subtle btn-sm"
+              onClick={handleToggleFullscreen}
+              aria-label={isFullscreen ? 'Keluar layar penuh' : 'Masuk layar penuh'}
+              title={isFullscreen ? 'Keluar Layar Penuh' : 'Mode Layar Penuh'}
+              style={{ padding: '7px 8px', minHeight: '34px' }}
+            >
+              {isFullscreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            </button>
+          )}
         </div>
       </header>
 
@@ -885,9 +933,20 @@ export default function CatExamRoom({
 
       {/* Slim Mobile Utility Bar (scrolls away cleanly so sticky topbar stays ultra-compact) */}
       <div className="cat-mobile-tools">
-        <span style={{ color: 'var(--ink-secondary)', fontWeight: 600 }}>
-          {syncState === 'saving' ? 'Menyimpan...' : 'Tersimpan otomatis'}
-        </span>
+        {fsSupported && !isFullscreen ? (
+          <button
+            type="button"
+            className="tag tag-cobalt mono"
+            onClick={handleToggleFullscreen}
+            style={{ border: 0, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+          >
+            <Maximize2 size={11} /> Layar Penuh
+          </button>
+        ) : (
+          <span style={{ color: 'var(--ink-secondary)', fontWeight: 600 }}>
+            {syncState === 'saving' ? 'Menyimpan...' : 'Tersimpan'}
+          </span>
+        )}
         <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
           <div
             role="group"
@@ -955,7 +1014,7 @@ export default function CatExamRoom({
                 type="button"
                 onClick={() => toggleFlag(currentQuestion.id)}
                 aria-pressed={isCurrentFlagged}
-                className="btn btn-sm"
+                className="btn btn-sm cat-hide-mobile"
                 style={{
                   background: isCurrentFlagged ? 'var(--amber)' : 'var(--amber-soft)',
                   color: isCurrentFlagged ? '#ffffff' : 'var(--amber)',

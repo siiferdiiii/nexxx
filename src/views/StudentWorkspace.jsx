@@ -29,6 +29,7 @@ import {
   Share2,
 } from 'lucide-react';
 import { buildReferralLink } from '../lib/shareCard.js';
+import { enterFullscreenSync, isMobileViewport } from '../lib/fullscreen.js';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
 import LynkCheckoutModal from '../components/LynkCheckoutModal.jsx';
@@ -227,6 +228,10 @@ export default function StudentWorkspace({
       notify.info('Paket ini berbayar. Pilih paket atau tukarkan kode voucher untuk membuka akses.');
       setTab('voucher');
       return;
+    }
+    // Panggil sinkron tepat saat klik agar browser HP otomatis masuk mode Fullscreen (tanpa header browser)
+    if (isMobileViewport()) {
+      enterFullscreenSync();
     }
     onStartTryout(tryout);
   };
