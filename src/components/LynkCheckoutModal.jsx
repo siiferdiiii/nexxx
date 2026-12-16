@@ -1,6 +1,7 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { ArrowUpRight, CheckCircle2, Copy, ShieldCheck, X } from 'lucide-react';
 import { useFeedback } from './FeedbackContext.jsx';
+import { buildWaUrl } from '../lib/supabase.js';
 
 const rupiah = (n) => 'Rp ' + Number(n || 0).toLocaleString('id-ID');
 
@@ -133,15 +134,31 @@ export default function LynkCheckoutModal({ product, userEmail = '', onClose }) 
               <button type="button" className="btn btn-subtle" onClick={onClose}>
                 Batal
               </button>
-              <a
-                href={product.checkout_url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="btn btn-accent"
-                onClick={onClose}
-              >
-                Lanjut Bayar di Lynk.id <ArrowUpRight size={16} />
-              </a>
+              {String(product.checkout_url || '').trim() ? (
+                <a
+                  href={product.checkout_url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-accent"
+                  onClick={onClose}
+                >
+                  Lanjut Bayar di Lynk.id <ArrowUpRight size={16} />
+                </a>
+              ) : (
+                <a
+                  href={buildWaUrl(
+                    `Halo Admin Nexora, saya ingin membeli paket "${product.display_name}"${
+                      userEmail ? ` untuk akun ${userEmail}` : ''
+                    }.`
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-accent"
+                  onClick={onClose}
+                >
+                  Pesan Paket via WhatsApp <ArrowUpRight size={16} />
+                </a>
+              )}
             </div>
           </motion.div>
         </motion.div>

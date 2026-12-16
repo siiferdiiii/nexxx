@@ -332,7 +332,7 @@ export default function AdminLynkTab({ tryouts = [], userRole = 'admin', onNavig
             </span>
             <h2 style={{ fontSize: '20px', fontWeight: 800 }}>Integrasi Pembayaran Lynk.id</h2>
             <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', marginTop: '4px', maxWidth: '72ch' }}>
-              1. Hanya paket di <strong>Bank Tryout & Soal</strong> yang berstatus <strong>Berbayar / Voucher</strong> (tidak gratis) yang bisa dijual di sini.
+              1. Hanya paket di <strong>Bank Tryout & Soal</strong> yang berstatus <strong>Berbayar</strong> (tidak gratis) yang bisa dijual di sini.
               <br />
               2. Saat membuat produk di Lynk.id, cantumkan <strong>Kode Produk</strong> pada judul produk Lynk.id (contoh:{' '}
               <code className="mono">[TO-CPNS-XXXX] Tryout SKD CPNS</code>), lalu tempel link produknya di bawah. Begitu peserta membayar, hanya paket tryout tersebut yang otomatis terbuka!
@@ -479,7 +479,7 @@ export default function AdminLynkTab({ tryouts = [], userRole = 'admin', onNavig
             Semua paket di Bank Tryout & Soal saat ini masih berstatus Gratis
           </h3>
           <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', maxWidth: '64ch' }}>
-            Buka tab <strong>Bank Tryout & Soal</strong>, lalu buat paket baru dengan akses <strong>Berbayar / Voucher</strong> (atau klik tombol status akses <em>Gratis</em> pada tabel paket untuk mengubahnya menjadi <em>Berbayar</em>).
+            Buka tab <strong>Bank Tryout & Soal</strong>, lalu buat paket baru dengan akses <strong>Berbayar</strong> (atau klik tombol status akses <em>Gratis</em> pada tabel paket untuk mengubahnya menjadi <em>Berbayar</em>).
           </p>
           {onNavigateToTryouts && (
             <button type="button" className="btn btn-primary btn-sm" onClick={onNavigateToTryouts}>

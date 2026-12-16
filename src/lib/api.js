@@ -455,63 +455,6 @@ export async function fetchEntitlements(userId) {
   return data || [];
 }
 
-export async function redeemVoucher(userId, code) {
-  const clean = String(code || '').trim().toUpperCase();
-  if (!clean) throw new Error('Masukkan kode voucher terlebih dahulu.');
-
-  if (isDemoModeActive()) {
-    const store = readDemoStore();
-    const voucher = store.vouchers.find((v) => v.code.toUpperCase() === clean);
-    if (!voucher) {
-      return { ok: false, message: 'Kode voucher tidak ditemukan. Coba gunakan NXR-CPNS-2026 atau NXR-ALL-VIP.' };
-    }
-    if (store.redemptions.some((r) => r.voucher_id === voucher.id && r.user_id === userId)) {
-      return { ok: false, message: 'Kamu sudah pernah menukarkan kode voucher ini.' };
-    }
-    if (voucher.used_count >= voucher.max_uses) {
-      return { ok: false, message: 'Kuota pemakaian kode voucher ini sudah penuh.' };
-    }
-
-    voucher.used_count += 1;
-    store.redemptions.push({
-      id: uid('red'),
-      voucher_id: voucher.id,
-      user_id: userId,
-      redeemed_at: new Date().toISOString(),
-    });
-
-    const existing = store.entitlements.find(
-      (e) => e.user_id === userId && e.scope === voucher.scope
-    );
-    const baseMs = existing
-      ? Math.max(Date.now(), new Date(existing.expires_at).getTime())
-      : Date.now();
-    const nextExp = new Date(baseMs + voucher.duration_days * 86400000).toISOString();
-
-    if (existing) {
-      existing.expires_at = nextExp;
-    } else {
-      store.entitlements.push({
-        id: uid('ent'),
-        user_id: userId,
-        scope: voucher.scope,
-        expires_at: nextExp,
-      });
-    }
-    writeDemoStore(store);
-    return {
-      ok: true,
-      scope: voucher.scope,
-      duration_days: voucher.duration_days,
-      expires_at: nextExp,
-    };
-  }
-
-  const { data, error } = await supabase.rpc('redeem_voucher', { p_code: clean });
-  if (error) throw new Error(error.message);
-  return data;
-}
-
 export async function fetchMyAttempts(userId) {
   if (isDemoModeActive()) {
     const store = readDemoStore();
@@ -687,7 +630,7 @@ export async function loadExamSession({ userId, tryoutId, reviewAttemptId = null
     }
 
     if (!isTryoutUnlockedDemo(store, userId, tryout, { allowStaffBypass: true })) {
-      throw new Error('Paket ini terkunci. Silakan beli paket atau tukarkan kode voucher terlebih dahulu.');
+      throw new Error('Paket ini terkunci. Silakan beli paket terlebih dahulu untuk membuka akses.');
     }
 
     const now = Date.now();
@@ -1404,71 +1347,6 @@ export async function adminClearQuestions(tryoutId) {
   return true;
 }
 
-export async function adminFetchVouchers() {
-  if (isDemoModeActive()) {
-    const store = readDemoStore();
-    return [...store.vouchers].sort(
-      (a, b) => new Date(b.created_at) - new Date(a.created_at)
-    );
-  }
-  const { data, error } = await supabase
-    .from('vouchers')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(300);
-  if (error) throw new Error(error.message);
-  return data || [];
-}
-
-export async function adminGenerateVouchers({ count, scope, days, maxUses, note }) {
-  if (isDemoModeActive()) {
-    const store = readDemoStore();
-    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-    const randPart = () =>
-      Array.from({ length: 4 }, () => chars[Math.floor(Math.random() * chars.length)]).join('');
-    const created = [];
-    const total = Math.min(Math.max(Number(count) || 1, 1), 100);
-    for (let i = 0; i < total; i += 1) {
-      const item = {
-        id: uid('vch'),
-        code: `NXR-${randPart()}-${randPart()}`,
-        scope,
-        duration_days: Number(days) || 30,
-        max_uses: Math.max(Number(maxUses) || 1, 1),
-        used_count: 0,
-        note: (note || '').trim(),
-        created_at: new Date().toISOString(),
-      };
-      store.vouchers.unshift(item);
-      created.push(item);
-    }
-    writeDemoStore(store);
-    return created;
-  }
-
-  const { data, error } = await supabase.rpc('generate_vouchers', {
-    p_count: Number(count) || 1,
-    p_scope: scope,
-    p_days: Number(days) || 30,
-    p_max_uses: Math.max(Number(maxUses) || 1, 1),
-    p_note: (note || '').trim(),
-  });
-  if (error) throw new Error(error.message);
-  return data || [];
-}
-
-export async function adminDeleteVoucher(voucherId) {
-  if (isDemoModeActive()) {
-    const store = readDemoStore();
-    store.vouchers = store.vouchers.filter((v) => v.id !== voucherId);
-    writeDemoStore(store);
-    return true;
-  }
-  const { error } = await supabase.from('vouchers').delete().eq('id', voucherId);
-  if (error) throw new Error(error.message);
-  return true;
-}
-
 export async function adminDeleteAttempt(attemptId) {
   if (isDemoModeActive()) {
     const store = readDemoStore();
@@ -1738,7 +1616,7 @@ export async function adminSavePaymentProduct(payload) {
     const targetTryout = store.tryouts.find((t) => t.id === tryoutId);
     if (!targetTryout) throw new Error('Paket tryout tidak ditemukan di Bank Tryout & Soal.');
     if (targetTryout.is_free) {
-      throw new Error('Paket tryout tersebut berstatus Gratis. Ubah ke Berbayar/Voucher lebih dulu.');
+      throw new Error('Paket tryout tersebut berstatus Gratis. Ubah ke Berbayar lebih dulu.');
     }
     if (!store.paymentProducts) store.paymentProducts = [...DEFAULT_PAYMENT_PRODUCTS];
     const idx = store.paymentProducts.findIndex(

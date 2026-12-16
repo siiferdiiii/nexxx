@@ -9,7 +9,6 @@ import {
   Download,
   Copy,
   FileSpreadsheet,
-  Ticket,
   Users,
   BookOpen,
   CreditCard,
@@ -44,9 +43,6 @@ import {
   adminBulkInsertQuestions,
   adminDeleteQuestion,
   adminClearQuestions,
-  adminFetchVouchers,
-  adminGenerateVouchers,
-  adminDeleteVoucher,
   adminFetchStudents,
   adminSetUserRole,
   adminResetUserPassword,
@@ -78,7 +74,6 @@ const ADMIN_NAV_GROUPS = [
   {
     label: 'Operasional & Data',
     items: [
-      { id: 'vouchers', label: 'Kode Voucher', icon: Ticket },
       { id: 'results', label: 'Hasil & Ekspor', icon: Trophy },
       { id: 'students', label: 'Peserta', icon: Users },
     ],
@@ -171,18 +166,6 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
   const [excelPreview, setExcelPreview] = useState(null);
   const [importingExcel, setImportingExcel] = useState(false);
 
-  // Vouchers state
-  const [vouchers, setVouchers] = useState([]);
-  const [vForm, setVForm] = useState({
-    count: 5,
-    scope: 'cpns',
-    days: 30,
-    maxUses: 1,
-    note: '',
-  });
-  const [freshCodes, setFreshCodes] = useState([]);
-  const [creatingVouchers, setCreatingVouchers] = useState(false);
-
   // Results state
   const [selectedResultTryout, setSelectedResultTryout] = useState('');
   const [resultRows, setResultRows] = useState([]);
@@ -229,19 +212,9 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
     [notify]
   );
 
-  const loadVouchers = useCallback(async () => {
-    try {
-      const list = await adminFetchVouchers();
-      setVouchers(list);
-    } catch (err) {
-      notify.error(err.message || 'Gagal memuat daftar voucher.');
-    }
-  }, [notify]);
-
   useEffect(() => {
     loadTryouts();
-    loadVouchers();
-  }, [loadTryouts, loadVouchers]);
+  }, [loadTryouts]);
 
   useEffect(() => {
     if (tab !== 'results') return;
@@ -503,41 +476,6 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
     }
   };
 
-  const handleCreateVouchers = async (e) => {
-    e.preventDefault();
-    setCreatingVouchers(true);
-    try {
-      const created = await adminGenerateVouchers(vForm);
-      setFreshCodes(created);
-      notify.success(`${created.length} kode voucher baru berhasil dibuat.`);
-      await loadVouchers();
-    } catch (err) {
-      notify.error(err.message);
-    } finally {
-      setCreatingVouchers(false);
-    }
-  };
-
-  const handleCopyVoucherMsg = async (v) => {
-    const msg = `Terima kasih telah memesan akses Nexora.\nKode Voucher: ${v.code}\nPaket: ${scopeLabel(v.scope, tryouts)} (${v.duration_days} hari).\nMasukkan di menu Beli Paket & Voucher setelah masuk akun.`;
-    if (await copyClipboard(msg)) {
-      notify.success('Pesan siap kirim untuk pembeli telah disalin.');
-    }
-  };
-
-  const handleRemoveVoucher = async (v) => {
-    const ok = await confirm({
-      title: `Hapus Kode ${v.code}?`,
-      description: 'Kode voucher ini tidak akan bisa ditukarkan lagi oleh peserta.',
-      confirmLabel: 'Hapus Voucher',
-      tone: 'danger',
-    });
-    if (!ok) return;
-    await adminDeleteVoucher(v.id);
-    notify.success('Kode voucher dihapus.');
-    await loadVouchers();
-  };
-
   const handleRemoveResult = async (r) => {
     const ok = await confirm({
       title: 'Hapus Hasil Ujian Ini?',
@@ -559,7 +497,7 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
         ? `Jadikan "${studentRow.full_name || studentRow.email}" sebagai Co-Admin?`
         : `Ubah "${studentRow.full_name || studentRow.email}" kembali menjadi Peserta?`,
       description: toCoadmin
-        ? 'Co-Admin dapat mengakses seluruh fitur Admin Studio (kelola soal, voucher, transaksi, & reset sandi peserta), KECUALI mengubah URL checkout produk Lynk.id dan mengubah peran akun peserta.'
+        ? 'Co-Admin dapat mengakses seluruh fitur Admin Studio (kelola soal, transaksi, materi PDF, & reset sandi peserta), KECUALI mengubah URL checkout produk Lynk.id dan mengubah peran akun peserta.'
         : 'Akun ini tidak lagi memiliki akses ke panel Admin Studio dan kembali menjadi akun Peserta biasa.',
       confirmLabel: toCoadmin ? 'Angkat Jadi Co-Admin' : 'Ubah Jadi Peserta',
       tone: toCoadmin ? 'primary' : 'danger',
@@ -1044,7 +982,7 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
                               setEditingTryout({ ...editingTryout, is_free: e.target.checked })
                             }
                           />
-                          Buka Gratis untuk semua pendaftar (tanpa voucher)
+                          Buka Gratis untuk semua pendaftar
                         </label>
                       </div>
 
@@ -1790,256 +1728,7 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
         )}
 
         {/* ====================================================================
-            TAB 2: VOUCHER GENERATOR & LIST
-           ==================================================================== */}
-        {tab === 'vouchers' && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-            <form className="ws-panel ws-panel-strong" onSubmit={handleCreateVouchers}>
-              <h2 style={{ fontSize: '20px', fontWeight: 800, marginBottom: '14px' }}>
-                Generator Kode Voucher Akses
-              </h2>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 180px), 1fr))',
-                  gap: '14px',
-                }}
-              >
-                <div className="field">
-                  <label className="field-label">Jumlah Kode</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="100"
-                    className="input mono"
-                    value={vForm.count}
-                    onChange={(e) => setVForm({ ...vForm, count: e.target.value })}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label className="field-label">Cakupan Paket / Kategori</label>
-                  <select
-                    className="select"
-                    value={vForm.scope}
-                    onChange={(e) => setVForm({ ...vForm, scope: e.target.value })}
-                  >
-                    {tryouts.some((t) => !t.is_free) && (
-                      <optgroup label="Paket Tryout Berbayar Spesifik">
-                        {tryouts
-                          .filter((t) => !t.is_free)
-                          .map((t) => (
-                            <option key={t.id} value={`tryout:${t.id}`}>
-                              [{categoryLabel(t.category)}] {t.title} ({t.question_count} Soal)
-                            </option>
-                          ))}
-                      </optgroup>
-                    )}
-                    <optgroup label="Bundel Kategori">
-                      <option value="all">Semua Kategori (All-Access)</option>
-                      {CATEGORIES.map((c) => (
-                        <option key={c.id} value={c.id}>
-                          Semua Paket {c.name}
-                        </option>
-                      ))}
-                    </optgroup>
-                  </select>
-                </div>
-                <div className="field">
-                  <label className="field-label">Masa Aktif (Hari)</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="1095"
-                    className="input mono"
-                    value={vForm.days}
-                    onChange={(e) => setVForm({ ...vForm, days: e.target.value })}
-                    required
-                  />
-                </div>
-                <div className="field">
-                  <label className="field-label">Kuota Peserta / Kode</label>
-                  <input
-                    type="number"
-                    min="1"
-                    max="1000"
-                    className="input mono"
-                    value={vForm.maxUses}
-                    onChange={(e) => setVForm({ ...vForm, maxUses: e.target.value })}
-                    required
-                  />
-                </div>
-                <div className="field" style={{ gridColumn: '1 / -1' }}>
-                  <label className="field-label">Catatan Pesanan / Nama Pembeli (Opsional)</label>
-                  <input
-                    className="input"
-                    placeholder="Contoh: Batch Bimbel Intensif Oktober / Pembeli WA"
-                    value={vForm.note}
-                    onChange={(e) => setVForm({ ...vForm, note: e.target.value })}
-                  />
-                </div>
-              </div>
-
-              <div style={{ marginTop: '14px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                  <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>Durasi cepat:</span>
-                  {[30, 90, 180, 365].map((d) => (
-                    <button
-                      key={d}
-                      type="button"
-                      className="btn btn-subtle btn-sm"
-                      onClick={() => setVForm({ ...vForm, days: d })}
-                    >
-                      {d}h
-                    </button>
-                  ))}
-                </div>
-                <button type="submit" className="btn btn-accent" disabled={creatingVouchers}>
-                  <Ticket size={15} /> {creatingVouchers ? 'Membuat...' : 'Buat Kode Voucher'}
-                </button>
-              </div>
-            </form>
-
-            {freshCodes.length > 0 && (
-              <div className="ws-panel" style={{ background: 'var(--bg-subtle)' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '10px', gap: '8px', flexWrap: 'wrap' }}>
-                  <strong>Kode Baru Dibuat ({freshCodes.length})</strong>
-                  <button
-                    type="button"
-                    className="btn btn-primary btn-sm"
-                    onClick={async () => {
-                      const ok = await copyClipboard(freshCodes.map((c) => c.code).join('\n'));
-                      if (ok) notify.success('Seluruh kode baru disalin ke clipboard.');
-                    }}
-                  >
-                    <Copy size={14} /> Salin Semua
-                  </button>
-                </div>
-                <pre className="mono" style={{ margin: 0, fontSize: '14px', whiteSpace: 'pre-wrap' }}>
-                  {freshCodes.map((c) => c.code).join('\n')}
-                </pre>
-              </div>
-            )}
-
-            {/* Desktop Voucher Table */}
-            <div className="ws-table-wrap adm-desktop-table">
-              <table className="ws-table">
-                <thead>
-                  <tr>
-                    <th>Kode Voucher</th>
-                    <th>Cakupan</th>
-                    <th>Durasi</th>
-                    <th>Pemakaian</th>
-                    <th>Catatan</th>
-                    <th>Aksi</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {vouchers.map((v) => (
-                    <tr key={v.id}>
-                      <td className="mono" style={{ fontWeight: 800 }}>
-                        {v.code}
-                      </td>
-                      <td>{scopeLabel(v.scope, tryouts)}</td>
-                      <td className="mono">{v.duration_days} hari</td>
-                      <td>
-                        <span
-                          className={`tag mono ${
-                            v.used_count >= v.max_uses ? 'tag-neutral' : 'tag-emerald'
-                          }`}
-                        >
-                          {v.used_count} / {v.max_uses} peserta
-                        </span>
-                      </td>
-                      <td style={{ color: 'var(--ink-secondary)' }}>{v.note || '-'}</td>
-                      <td>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          <button
-                            type="button"
-                            className="btn btn-subtle btn-sm"
-                            onClick={() => handleCopyVoucherMsg(v)}
-                          >
-                            <Copy size={13} /> Pesan WA
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-danger btn-sm"
-                            aria-label="Hapus voucher"
-                            onClick={() => handleRemoveVoucher(v)}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            {/* Mobile Voucher Cards */}
-            <div className="adm-mobile-cards">
-              {vouchers.map((v) => (
-                <article key={v.id} className="adm-m-card">
-                  <div className="adm-m-card-top">
-                    <strong className="mono" style={{ fontSize: '16px', letterSpacing: '0.04em' }}>
-                      {v.code}
-                    </strong>
-                    <span
-                      className={`tag mono ${
-                        v.used_count >= v.max_uses ? 'tag-neutral' : 'tag-emerald'
-                      }`}
-                    >
-                      {v.used_count}/{v.max_uses} peserta
-                    </span>
-                  </div>
-
-                  <div className="adm-m-meta">
-                    <span>{scopeLabel(v.scope, tryouts)}</span>
-                    <span>•</span>
-                    <span className="mono">{v.duration_days} hari</span>
-                  </div>
-
-                  {v.note && (
-                    <p style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>{v.note}</p>
-                  )}
-
-                  <div className="adm-m-actions">
-                    <button
-                      type="button"
-                      className="btn btn-subtle btn-sm"
-                      style={{ flex: 1 }}
-                      onClick={async () => {
-                        if (await copyClipboard(v.code)) notify.success('Kode disalin.');
-                      }}
-                    >
-                      <Copy size={13} /> Salin Kode
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-primary btn-sm"
-                      style={{ flex: 1 }}
-                      onClick={() => handleCopyVoucherMsg(v)}
-                    >
-                      <Copy size={13} /> Pesan WA
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-danger btn-sm"
-                      aria-label="Hapus voucher"
-                      onClick={() => handleRemoveVoucher(v)}
-                    >
-                      <Trash2 size={14} />
-                    </button>
-                  </div>
-                </article>
-              ))}
-            </div>
-          </div>
-        )}
-
-        {/* ====================================================================
-            TAB 3: RESULTS & EXCEL EXPORT
+            TAB 2: RESULTS & EXCEL EXPORT
            ==================================================================== */}
         {tab === 'results' && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>

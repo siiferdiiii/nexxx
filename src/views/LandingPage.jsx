@@ -133,7 +133,7 @@ const PACKAGES = [
       'Membuka seluruh katalog tryout lintas kategori tanpa batas',
       'Rekam jejak grafik perkembangan skor & kecepatan pengerjaan',
       'Prioritas pembaruan bank soal HOTS terbaru',
-      'Satu kode voucher aktif instan di menu Tukar Kode',
+      'Aktivasi akses otomatis instan via pembayaran QRIS / Virtual Account',
     ],
   },
 ];
@@ -171,7 +171,7 @@ const STORY_CHAPTERS = [
 const FAQS = [
   {
     q: 'Kapan masa aktif paket mulai dihitung?',
-    a: 'Masa aktif (misalnya 30 atau 90 hari) dihitung tepat sejak kode voucher kamu tukarkan di menu Tukar Kode pada dashboard, bukan saat tanggal pembayaran.',
+    a: 'Masa aktif paket (misalnya 30 atau 90 hari) mulai berjalan otomatis tepat pada detik pembayaran QRIS / Virtual Account / E-Wallet kamu berhasil diverifikasi sistem.',
   },
   {
     q: 'Apa yang terjadi jika browser tertutup atau listrik padam saat tryout?',
@@ -182,12 +182,12 @@ const FAQS = [
     a: 'Subtes TWK dan TIU memberi 5 poin untuk jawaban benar dan 0 untuk salah/kosong. Subtes TKP memiliki bobot bertingkat 1 sampai 5 di setiap pilihan jawaban. Hasil akhirnya dievaluasi terhadap passing grade sesuai jenis formasi di profilmu.',
   },
   {
-    q: 'Apakah tersedia paket gratis sebelum membeli voucher?',
-    a: 'Ya. Tersedia paket diagnostik SKD CPNS dan UTBK-SNBT gratis yang langsung terbuka begitu kamu membuat akun atau mencoba Mode Sandbox.',
+    q: 'Apakah tersedia paket tryout gratis sebelum membeli paket berbayar?',
+    a: 'Ya. Tersedia paket diagnostik SKD CPNS dan UTBK-SNBT gratis yang langsung terbuka begitu kamu membuat akun peserta.',
   },
   {
     q: 'Bagaimana cara membeli paket akses dan mengaktifkannya?',
-    a: 'Pilih paket lalu klik Beli Otomatis (QRIS / VA / E-Wallet) untuk pembayaran instan via Lynk.id. Pastikan mengisi email akunmu saat checkout agar paket langsung aktif otomatis dalam hitungan detik. Menu Tukar Voucher juga tersedia khusus untuk kode promo atau pembelian kelas kolektif.',
+    a: 'Pilih paket lalu klik Beli Otomatis (QRIS / VA / E-Wallet) untuk pembayaran instan via Lynk.id. Pastikan mengisi email akunmu saat checkout agar paket langsung aktif otomatis dalam hitungan detik!',
   },
 ];
 
@@ -1029,7 +1029,7 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                             <>
                               <strong style={{ color: 'var(--emerald)' }}>Gratis</strong>
                               <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink-muted)' }}>
-                                Rp 0 · Tanpa Voucher
+                                Rp 0 · Langsung Kerjakan
                               </span>
                             </>
                           ) : (
@@ -1094,7 +1094,7 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
               >
                 <div className="nx-banner-content">
                   <span className="tag tag-emerald mono">
-                    COBA GRATIS TANPA VOUCHER
+                    COBA GRATIS AKSES INSTAN
                   </span>
                   <h3 className="nx-banner-title" style={{ fontSize: 'clamp(18px, 2.2vw, 22px)' }}>
                     Ingin menguji kualitas soal & antarmuka CAT lebih dulu?
@@ -1163,8 +1163,8 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                 },
                 {
                   no: 'LANGKAH 02',
-                  title: 'Kerjakan Paket Gratis / Tukar Voucher',
-                  desc: 'Mulai dari paket diagnostik gratis atau masukkan voucher dari admin untuk membuka paket intensif.',
+                  title: 'Kerjakan Paket Gratis / Beli Akses Instan',
+                  desc: 'Mulai langsung dari paket diagnostik gratis atau buka paket intensif berbayar via QRIS otomatis.',
                 },
                 {
                   no: 'LANGKAH 03',
@@ -1292,7 +1292,7 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                 <ul style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '14px', color: 'var(--ink-secondary)' }}>
                   <li>
                     <a
-                      href={buildWaUrl('Halo Admin Nexora, saya membutuhkan bantuan akun/voucher.')}
+                      href={buildWaUrl('Halo Admin Nexora, saya membutuhkan bantuan akun peserta.')}
                       target="_blank"
                       rel="noopener noreferrer"
                     >

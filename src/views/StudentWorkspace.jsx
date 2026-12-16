@@ -5,7 +5,6 @@ import {
   BookOpen,
   History,
   Trophy,
-  Ticket,
   UserCog,
   Shield,
   LogOut,
@@ -27,6 +26,8 @@ import {
   FileText,
   Copy,
   Share2,
+  Unlock,
+  ChevronRight,
 } from 'lucide-react';
 import { buildReferralLink } from '../lib/shareCard.js';
 import { enterFullscreenSync, isMobileViewport } from '../lib/fullscreen.js';
@@ -41,7 +42,6 @@ import {
   evaluateSkdAttempt,
 } from '../lib/scoring.js';
 import {
-  redeemVoucher,
   updateMyProfile,
   adminDeleteAttempt,
   isDemoModeActive,
@@ -67,9 +67,8 @@ const NAV_GROUPS = [
   {
     label: 'Akun & Akses',
     items: [
-      { id: 'voucher', label: 'Beli Paket & Voucher', icon: Ticket },
       { id: 'materials', label: 'Materi PDF & Referral', icon: Gift },
-      { id: 'profile', label: 'Profil & Formasi', icon: UserCog },
+      { id: 'profile', label: 'Profil & Akses Paket', icon: UserCog },
     ],
   },
 ];
@@ -126,9 +125,7 @@ export default function StudentWorkspace({
   // Leaderboard filter
   const [rankTryoutId, setRankTryoutId] = useState('semua');
 
-  // Voucher & Checkout state
-  const [voucherCode, setVoucherCode] = useState('');
-  const [redeeming, setRedeeming] = useState(false);
+  // Checkout state
   const [checkoutProd, setCheckoutProd] = useState(null);
   const [checkingPayment, setCheckingPayment] = useState(false);
 
@@ -219,15 +216,33 @@ export default function StudentWorkspace({
     return idx >= 0 ? idx + 1 : null;
   }, [shownLeaderboard, session]);
 
+  const handleCheckPaymentStatus = async () => {
+    setCheckingPayment(true);
+    try {
+      const claimed = await claimPendingOrders();
+      await onRefreshAll();
+      if (claimed > 0) {
+        notify.success('Pembayaran ditemukan! Paket akses kamu sudah aktif.');
+      } else {
+        notify.info('Status akses sudah diperbarui ke data terbaru.');
+      }
+    } finally {
+      setCheckingPayment(false);
+    }
+  };
+
   const handleLaunchTryout = (tryout, { forceStaffPreview = false } = {}) => {
     if (!isUnlockedForStudent(tryout) && !(forceStaffPreview && isStaff)) {
       const linkedProd = paymentProducts.find((p) => p.tryout_id === tryout.id);
-      if (linkedProd && (linkedProd.checkout_url || '').trim()) {
-        setCheckoutProd(linkedProd);
-        return;
-      }
-      notify.info('Paket ini berbayar. Pilih paket atau tukarkan kode voucher untuk membuka akses.');
-      setTab('voucher');
+      setCheckoutProd(
+        linkedProd || {
+          tryout_id: tryout.id,
+          display_name: tryout.title,
+          duration_days: 30,
+          price_idr: 35000,
+          checkout_url: '',
+        }
+      );
       return;
     }
     // Panggil sinkron tepat saat klik agar browser HP otomatis masuk mode Fullscreen (tanpa header browser)
@@ -235,28 +250,6 @@ export default function StudentWorkspace({
       enterFullscreenSync();
     }
     onStartTryout(tryout);
-  };
-
-  const handleRedeem = async (e) => {
-    e.preventDefault();
-    if (!voucherCode.trim()) return;
-    setRedeeming(true);
-    try {
-      const res = await redeemVoucher(session.user.id, voucherCode);
-      if (!res.ok) {
-        notify.error(res.message || 'Kode voucher tidak valid.');
-      } else {
-        notify.success(
-          `Voucher aktif! Akses ${scopeLabel(res.scope, catalog)} berlaku sampai ${formatDate(res.expires_at)}.`
-        );
-        setVoucherCode('');
-        await onRefreshAll();
-      }
-    } catch (err) {
-      notify.error(err.message || 'Gagal menukarkan kode voucher.');
-    } finally {
-      setRedeeming(false);
-    }
   };
 
   const handleSaveProfile = async (e) => {
@@ -302,7 +295,7 @@ export default function StudentWorkspace({
   const handleResetDemo = async () => {
     const ok = await confirm({
       title: 'Reset Data Sandbox ke Awal?',
-      description: 'Seluruh progres, soal tambahan, dan voucher baru di penyimpanan lokal akan dikembalikan ke data bawaan.',
+      description: 'Seluruh progres dan soal tambahan di penyimpanan lokal akan dikembalikan ke data bawaan.',
       confirmLabel: 'Reset Data',
       tone: 'danger',
     });
@@ -476,7 +469,7 @@ export default function StudentWorkspace({
           <div className="ws-demo-banner">
             <span style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
               <Sparkles size={14} style={{ color: 'var(--accent)' }} />
-              <strong>Mode Sandbox Lokal Aktif:</strong> seluruh jawaban, paket baru, dan voucher tersimpan di browser ini.
+              <strong>Mode Sandbox Lokal Aktif:</strong> seluruh jawaban dan paket baru tersimpan di browser ini.
             </span>
             <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
               {!isStaff ? (
@@ -538,9 +531,8 @@ export default function StudentWorkspace({
                 {tab === 'catalog' && 'Katalog Paket Simulasi'}
                 {tab === 'history' && 'Evaluasi & Pembahasan'}
                 {tab === 'leaderboard' && 'Papan Peringkat Peserta'}
-                {tab === 'voucher' && 'Beli Paket & Tukar Voucher'}
                 {tab === 'materials' && 'Materi PDF & Program Referral'}
-                {tab === 'profile' && 'Profil & Acuan Formasi'}
+                {tab === 'profile' && 'Profil & Akses Paket'}
               </h1>
             </div>
           </div>
@@ -644,156 +636,237 @@ export default function StudentWorkspace({
                   </section>
                 )}
 
-                {/* Real User Telemetry */}
+                {/* Compact Bento Telemetry */}
                 <section className="ws-metrics-row" aria-label="Ringkasan capaian">
                   <div className="ws-metric-box">
-                    <span className="ws-metric-label">Sesi Selesai</span>
+                    <div className="ws-metric-top">
+                      <span className="ws-metric-label">Sesi Selesai</span>
+                      <span className="ws-metric-icon is-emerald">
+                        <CheckCircle2 size={15} />
+                      </span>
+                    </div>
                     <strong className="ws-metric-val">{attempts.length}</strong>
-                    <span style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>
+                    <span className="ws-metric-sub">
                       {attempts.length > 0
-                        ? `Terakhir pada ${formatDate(attempts[0].finished_at)}`
-                        : 'Belum ada sesi yang dikumpulkan'}
+                        ? `Terakhir ${formatDate(attempts[0].finished_at)}`
+                        : 'Belum ada sesi selesai'}
                     </span>
                   </div>
 
                   <div className="ws-metric-box">
-                    <span className="ws-metric-label">Skor Tertinggi Kamu</span>
+                    <div className="ws-metric-top">
+                      <span className="ws-metric-label">Skor Tertinggi</span>
+                      <span className="ws-metric-icon is-amber">
+                        <Trophy size={15} />
+                      </span>
+                    </div>
                     <strong className="ws-metric-val">
                       {attempts.length > 0 ? Math.max(...attempts.map((a) => a.score)) : '—'}
                     </strong>
-                    <span style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>
+                    <span className="ws-metric-sub">
                       {myRankPos
-                        ? `Peringkat #${myRankPos} dari ${shownLeaderboard.length} sesi terbaik`
-                        : 'Kerjakan 1 paket untuk masuk peringkat'}
+                        ? `Peringkat #${myRankPos} dari ${shownLeaderboard.length} peserta`
+                        : 'Kerjakan 1 paket untuk peringkat'}
                     </span>
                   </div>
 
-                  <div className="ws-metric-box">
-                    <span className="ws-metric-label">Status Akses Paket</span>
-                    <strong className="ws-metric-val" style={{ fontSize: '22px', fontFamily: 'var(--font-sans)' }}>
-                      {entitlements.length > 0
-                        ? `${entitlements.length} Paket Aktif`
-                        : `${catalog.filter((t) => isUnlockedForStudent(t)).length} Paket Terbuka`}
-                    </strong>
-                    <span style={{ fontSize: '13px', color: 'var(--ink-secondary)' }}>
-                      {entitlements.length > 0
-                        ? `${scopeLabel(entitlements[0].scope, catalog)} (${daysLeft(entitlements[0].expires_at)} hari lagi)`
-                        : `${catalog.filter((t) => t.is_free).length} gratis · ${catalog.filter((t) => !t.is_free).length} paket berbayar`}
-                    </span>
+                  <div className="ws-metric-box is-wide-mobile">
+                    <div className="ws-metric-wide-main">
+                      <div className="ws-metric-top">
+                        <span className="ws-metric-label">Status Akses Paket</span>
+                        <span className="ws-metric-icon is-cobalt">
+                          <Unlock size={15} />
+                        </span>
+                      </div>
+                      <strong className="ws-metric-val is-text-val">
+                        {entitlements.length > 0
+                          ? `${entitlements.length} Paket Premium Aktif`
+                          : `${catalog.filter((t) => isUnlockedForStudent(t)).length} Paket Terbuka`}
+                      </strong>
+                      <span className="ws-metric-sub">
+                        {entitlements.length > 0
+                          ? `${scopeLabel(entitlements[0].scope, catalog)} (${daysLeft(entitlements[0].expires_at)} hari lagi)`
+                          : `${catalog.filter((t) => t.is_free).length} gratis · ${catalog.filter((t) => !t.is_free).length} berbayar`}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className="btn btn-subtle btn-sm ws-metric-cta"
+                      onClick={() => setTab('catalog')}
+                    >
+                      Katalog <ChevronRight size={14} />
+                    </button>
                   </div>
                 </section>
 
-                {/* Score Progression Chart (only rendered when real attempts exist!) + Access Strip */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 340px), 1fr))',
-                    gap: '18px',
-                  }}
-                >
-                  <section className="ws-panel">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                {/* Score Progression + Bonus PDF & Formation Acuan */}
+                <div className="ws-overview-grid">
+                  <section className="ws-panel ws-trend-panel">
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '10px' }}>
                       <div>
-                        <h3 style={{ fontSize: '17px', fontWeight: 800 }}>
-                          Tren Skor 6 Percobaan Terakhir (%)
+                        <h3 style={{ fontSize: '16.5px', fontWeight: 800 }}>
+                          Tren Skor & Sesi Terakhir
                         </h3>
-                        <p style={{ fontSize: '13px', color: 'var(--ink-muted)' }}>
-                          Persentase skor terhadap skor maksimal tiap paket
+                        <p style={{ fontSize: '12.5px', color: 'var(--ink-muted)', marginTop: '2px' }}>
+                          Persentase capaian skor (garis putus-putus = target aman 75%)
                         </p>
                       </div>
                       {attempts.length > 0 && (
                         <button type="button" className="btn btn-subtle btn-sm" onClick={() => setTab('history')}>
-                          Detail
+                          Semua ({attempts.length})
                         </button>
                       )}
                     </div>
 
                     {attempts.length === 0 ? (
-                      <div
-                        style={{
-                          marginTop: '18px',
-                          padding: '22px',
-                          borderRadius: 'var(--radius-md)',
-                          background: 'var(--bg-subtle)',
-                          fontSize: '13.8px',
-                          color: 'var(--ink-secondary)',
-                        }}
-                      >
-                        Grafik progres akan muncul otomatis setelah kamu menyelesaikan minimal satu
-                        paket tryout.
+                      <div className="ws-empty-chart">
+                        <p>
+                          Grafik progres dan riwayat evaluasi akan muncul otomatis setelah kamu menyelesaikan minimal 1 paket tryout.
+                        </p>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          onClick={() => setTab('catalog')}
+                        >
+                          Pilih Paket Pertama <ChevronRight size={14} />
+                        </button>
                       </div>
                     ) : (
-                      <div className="ws-spark-bars">
-                        {[...attempts]
-                          .slice(0, 6)
-                          .reverse()
-                          .map((att) => {
-                            const pct = att.max_score
-                              ? Math.round((att.score / att.max_score) * 100)
-                              : 50;
-                            return (
-                              <div key={att.id} className="ws-spark-col">
-                                <span className="mono" style={{ fontSize: '11.5px', fontWeight: 700 }}>
-                                  {att.score}
-                                </span>
-                                <motion.div
-                                  className="ws-spark-bar"
-                                  initial={{ height: 0 }}
-                                  animate={{ height: `${Math.max(12, pct)}%` }}
-                                  transition={{ duration: 0.45, ease: 'easeOut' }}
-                                  title={`${att.tryouts?.title}: ${att.score}/${att.max_score}`}
-                                />
-                                <span
-                                  style={{
-                                    fontSize: '11px',
-                                    color: 'var(--ink-muted)',
-                                    maxWidth: '100%',
-                                    overflow: 'hidden',
-                                    textOverflow: 'ellipsis',
-                                    whiteSpace: 'nowrap',
-                                  }}
-                                >
-                                  {categoryLabel(att.tryouts?.category)}
+                      <>
+                        <div className="ws-chart-canvas">
+                          <div className="ws-chart-guide" aria-hidden="true">
+                            <span>75%</span>
+                          </div>
+                          <div className="ws-spark-bars">
+                            {[...attempts]
+                              .slice(0, 6)
+                              .reverse()
+                              .map((att, i) => {
+                                const pct = att.max_score
+                                  ? Math.round((att.score / att.max_score) * 100)
+                                  : 0;
+                                const tone =
+                                  pct >= 75 ? 'is-high' : pct >= 45 ? 'is-mid' : 'is-low';
+                                return (
+                                  <div key={att.id} className="ws-spark-col">
+                                    <span className="mono ws-spark-pct">{pct}%</span>
+                                    <div className="ws-spark-track">
+                                      <motion.div
+                                        className={`ws-spark-bar ${tone}`}
+                                        initial={{ height: 0 }}
+                                        animate={{ height: `${Math.max(10, pct)}%` }}
+                                        transition={{ duration: 0.4, ease: 'easeOut' }}
+                                        title={`${att.tryouts?.title}: ${att.score}/${att.max_score || 550} (${pct}%)`}
+                                      />
+                                    </div>
+                                    <span className="ws-spark-lbl">
+                                      #{i + 1} · {String(att.tryouts?.category || 'TO').toUpperCase()}
+                                    </span>
+                                  </div>
+                                );
+                              })}
+                          </div>
+                        </div>
+
+                        <div className="ws-recent-list">
+                          {attempts.slice(0, 2).map((att) => (
+                            <div key={att.id} className="ws-recent-item">
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <strong className="ws-recent-title">
+                                  {att.tryouts?.title || 'Paket Simulasi'}
+                                </strong>
+                                <span className="ws-recent-meta">
+                                  {formatDate(att.finished_at)} · Skor{' '}
+                                  <strong className="mono" style={{ color: 'var(--ink-primary)' }}>
+                                    {att.score}
+                                  </strong>
+                                  /{att.max_score || 550}
                                 </span>
                               </div>
-                            );
-                          })}
-                      </div>
+                              <button
+                                type="button"
+                                className="btn btn-outline btn-sm"
+                                onClick={() => onOpenReview(att)}
+                              >
+                                Bahas <ChevronRight size={13} />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      </>
                     )}
                   </section>
 
-                  <section className="ws-panel" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '16px' }}>
-                    <div>
-                      <h3 style={{ fontSize: '17px', fontWeight: 800 }}>Acuan Passing Grade & Voucher</h3>
-                      <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', marginTop: '6px' }}>
-                        Saat ini hasil SKD CPNS kamu dievaluasi menggunakan standar{' '}
-                        <strong>{activeFormationRule?.label || 'Formasi Umum'}</strong>.
-                      </p>
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '12px' }}>
-                        {activeFormationRule?.twk_min != null && (
-                          <span className="tag tag-neutral mono">TWK ≥ {activeFormationRule.twk_min}</span>
-                        )}
-                        {activeFormationRule?.tiu_min != null && (
-                          <span className="tag tag-neutral mono">TIU ≥ {activeFormationRule.tiu_min}</span>
-                        )}
-                        {activeFormationRule?.tkp_min != null && (
-                          <span className="tag tag-neutral mono">TKP ≥ {activeFormationRule.tkp_min}</span>
-                        )}
-                        {activeFormationRule?.total_min != null && (
-                          <span className="tag tag-neutral mono">Total ≥ {activeFormationRule.total_min}</span>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+                    {/* Bonus PDF & Referral Quick Card */}
+                    <section className="ws-panel ws-bonus-card">
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
+                        <span className="ws-metric-icon is-accent" style={{ width: '36px', height: '36px', flexShrink: 0 }}>
+                          <Gift size={18} />
+                        </span>
+                        <div style={{ flex: 1, minWidth: 0 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                            <strong style={{ fontSize: '15.5px' }}>Bonus Materi PDF SKD</strong>
+                            <span className="tag tag-emerald mono">
+                              {studyMaterials.filter((m) => m.unlocked).length}/{studyMaterials.length || 3} Terbuka
+                            </span>
+                          </div>
+                          <p style={{ fontSize: '13px', color: 'var(--ink-secondary)', marginTop: '3px' }}>
+                            Bagikan link referral tryout gratis ke temanmu untuk membuka seluruh modul PDF rangkuman TWK, TIU & TKP.
+                          </p>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        onClick={() => setTab('materials')}
+                        style={{ alignSelf: 'flex-start' }}
+                      >
+                        <FileText size={14} /> Buka Materi PDF & Referral
+                      </button>
+                    </section>
+
+                    {/* Acuan Passing Grade Card */}
+                    <section className="ws-panel" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '14px', flex: 1 }}>
+                      <div>
+                        <h3 style={{ fontSize: '16px', fontWeight: 800 }}>Acuan Passing Grade SKD</h3>
+                        <p style={{ fontSize: '13px', color: 'var(--ink-secondary)', marginTop: '4px' }}>
+                          Standar aktif: <strong>{activeFormationRule?.label || 'Formasi Umum'}</strong>
+                        </p>
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '10px' }}>
+                          {activeFormationRule?.twk_min != null && (
+                            <span className="tag tag-neutral mono">TWK ≥ {activeFormationRule.twk_min}</span>
+                          )}
+                          {activeFormationRule?.tiu_min != null && (
+                            <span className="tag tag-neutral mono">TIU ≥ {activeFormationRule.tiu_min}</span>
+                          )}
+                          {activeFormationRule?.tkp_min != null && (
+                            <span className="tag tag-neutral mono">TKP ≥ {activeFormationRule.tkp_min}</span>
+                          )}
+                          {activeFormationRule?.total_min != null && (
+                            <span className="tag tag-neutral mono">Total ≥ {activeFormationRule.total_min}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <button type="button" className="btn btn-outline btn-sm" onClick={() => setTab('profile')}>
+                          Ubah Formasi
+                        </button>
+                        {catalog.some((t) => !t.is_free) && (
+                          <button
+                            type="button"
+                            className="btn btn-subtle btn-sm"
+                            disabled={checkingPayment}
+                            onClick={handleCheckPaymentStatus}
+                          >
+                            <RotateCcw size={13} />{' '}
+                            {checkingPayment ? 'Memeriksa...' : 'Cek Pembayaran'}
+                          </button>
                         )}
                       </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                      <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab('voucher')}>
-                        <Ticket size={15} /> Tukar Kode Voucher
-                      </button>
-                      <button type="button" className="btn btn-subtle btn-sm" onClick={() => setTab('profile')}>
-                        Ubah Formasi
-                      </button>
-                    </div>
-                  </section>
+                    </section>
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -860,6 +933,19 @@ export default function StudentWorkspace({
                       <option value="gratis">Paket Gratis</option>
                       <option value="selesai">Pernah Dikerjakan</option>
                     </select>
+
+                    {catalog.some((t) => !t.is_free) && (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={checkingPayment}
+                        onClick={handleCheckPaymentStatus}
+                        style={{ minHeight: '40px', flexShrink: 0 }}
+                      >
+                        <RotateCcw size={14} />{' '}
+                        {checkingPayment ? 'Memeriksa...' : 'Cek Pembayaran'}
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -1354,308 +1440,7 @@ export default function StudentWorkspace({
             )}
 
             {/* ==============================================================
-                TAB 5: BELI PAKET OTOMATIS (LYNK.ID) & VOUCHER REDEEM
-               ============================================================== */}
-            {tab === 'voucher' && (
-              <motion.div
-                key="tab-voucher"
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -8 }}
-                transition={{ duration: 0.18 }}
-                style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}
-              >
-                {/* Automatic Checkout Section */}
-                <section className="ws-panel ws-panel-strong" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
-                    <div>
-                      <span className="tag tag-emerald mono" style={{ marginBottom: '6px' }}>
-                        PEMBAYARAN OTOMATIS 24 JAM
-                      </span>
-                      <h2 style={{ fontSize: '21px', fontWeight: 800 }}>
-                        Beli Akses Instan (QRIS / E-Wallet / Virtual Account)
-                      </h2>
-                      <p style={{ marginTop: '4px', color: 'var(--ink-secondary)', fontSize: '13.8px', maxWidth: '64ch' }}>
-                        Gunakan email akunmu (<strong className="mono">{session?.user?.email}</strong>) saat mengisi checkout di Lynk.id. Paket langsung terbuka otomatis dalam hitungan detik setelah pembayaran selesai!
-                      </p>
-                    </div>
-
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      disabled={checkingPayment}
-                      onClick={async () => {
-                        setCheckingPayment(true);
-                        try {
-                          const claimed = await claimPendingOrders();
-                          await onRefreshAll();
-                          if (claimed > 0) {
-                            notify.success('Pembayaran ditemukan! Paket akses kamu sudah aktif.');
-                          } else {
-                            notify.info('Status akses sudah diperbarui ke data terbaru.');
-                          }
-                        } finally {
-                          setCheckingPayment(false);
-                        }
-                      }}
-                    >
-                      <RotateCcw size={14} />{' '}
-                      {checkingPayment ? 'Memeriksa...' : 'Cek Status Pembayaran'}
-                    </button>
-                  </div>
-
-                  {paymentProducts.length === 0 ? (
-                    <div
-                      style={{
-                        padding: '16px',
-                        borderRadius: 'var(--radius-sm)',
-                        background: 'var(--bg-subtle)',
-                        color: 'var(--ink-secondary)',
-                        fontSize: '14px',
-                      }}
-                    >
-                      Belum ada paket tryout berbayar yang dijual secara otomatis saat ini. Kamu tetap bisa menukarkan kode voucher manual di bawah atau mengerjakan paket gratis di Katalog Tryout.
-                    </div>
-                  ) : (
-                    <div
-                      style={{
-                        display: 'grid',
-                        gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 250px), 1fr))',
-                        gap: '14px',
-                      }}
-                    >
-                      {paymentProducts.map((prod) => {
-                        const hasUrl = Boolean((prod.checkout_url || '').trim());
-                        const rupiahVal = 'Rp ' + Number(prod.price_idr || 0).toLocaleString('id-ID');
-                        const matchedTryout = catalog.find((t) => t.id === prod.tryout_id);
-                        const alreadyActive = matchedTryout
-                          ? isUnlockedForStudent(matchedTryout)
-                          : entitlements.some(
-                              (e) =>
-                                e.scope === `tryout:${prod.tryout_id}` ||
-                                e.scope === 'all' ||
-                                (prod.tryouts?.category && e.scope === prod.tryouts.category)
-                            );
-
-                        return (
-                          <article
-                            key={prod.product_code}
-                            style={{
-                              padding: '16px',
-                              borderRadius: 'var(--radius-md)',
-                              border: prod.is_featured
-                                ? '1.5px solid var(--line-strong)'
-                                : '1px solid var(--line)',
-                              background: 'var(--bg-paper)',
-                              display: 'flex',
-                              flexDirection: 'column',
-                              gap: '10px',
-                            }}
-                          >
-                            <div style={{ display: 'flex', justifyContent: 'space-between', gap: '6px', flexWrap: 'wrap' }}>
-                              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                                {prod.tryouts?.category && (
-                                  <span className="tag tag-cobalt mono">
-                                    {categoryLabel(prod.tryouts.category)}
-                                  </span>
-                                )}
-                                <span className="tag tag-neutral mono">{prod.duration_days} Hari</span>
-                              </div>
-                              {alreadyActive ? (
-                                <span className="tag tag-emerald">Sudah Aktif</span>
-                              ) : (
-                                prod.is_featured && <span className="tag tag-accent">Utama</span>
-                              )}
-                            </div>
-                            <div>
-                              <strong style={{ fontSize: '15.5px', display: 'block', lineHeight: 1.3 }}>
-                                {prod.display_name}
-                              </strong>
-                              {matchedTryout && (
-                                <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)', display: 'block', marginTop: '3px' }}>
-                                  {matchedTryout.question_count} Soal · {matchedTryout.duration_minutes} Menit
-                                </span>
-                              )}
-                              <strong className="mono" style={{ fontSize: '20px', display: 'block', marginTop: '6px' }}>
-                                {rupiahVal}
-                              </strong>
-                            </div>
-                            {alreadyActive ? (
-                              <button
-                                type="button"
-                                className="btn btn-subtle btn-sm"
-                                style={{ marginTop: 'auto', width: '100%' }}
-                                onClick={() => setTab('catalog')}
-                              >
-                                Sudah Terbuka · Kerjakan di Katalog
-                              </button>
-                            ) : hasUrl ? (
-                              <button
-                                type="button"
-                                className={`btn btn-sm ${prod.is_featured ? 'btn-accent' : 'btn-primary'}`}
-                                style={{ marginTop: 'auto', width: '100%' }}
-                                onClick={() => setCheckoutProd(prod)}
-                              >
-                                Beli Otomatis <ArrowUpRight size={14} />
-                              </button>
-                            ) : (
-                              <a
-                                href={buildWaUrl(
-                                  `Halo Admin Nexora, saya mau beli paket "${prod.display_name}" (${rupiahVal}). Email akun saya: ${session?.user?.email}`
-                                )}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="btn btn-outline btn-sm"
-                                style={{ marginTop: 'auto', width: '100%' }}
-                              >
-                                Pesan via WhatsApp <ArrowUpRight size={14} />
-                              </a>
-                            )}
-                          </article>
-                        );
-                      })}
-                    </div>
-                  )}
-                </section>
-
-                {/* Manual Voucher & Active Entitlements Grid */}
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 320px), 1fr))',
-                    gap: '18px',
-                    alignItems: 'start',
-                  }}
-                >
-                  <form className="ws-panel" onSubmit={handleRedeem}>
-                    <span className="tag tag-neutral mono" style={{ marginBottom: '8px' }}>
-                      KHUSUS VOUCHER / KODE KELAS
-                    </span>
-                    <h3 style={{ fontSize: '18px', fontWeight: 800 }}>Tukarkan Kode Voucher Manual</h3>
-                    <p style={{ marginTop: '4px', color: 'var(--ink-secondary)', fontSize: '13.5px' }}>
-                      Khusus untuk kode promo, giveaway, atau pembelian kolektif kelas/bimbel dari admin.
-                    </p>
-
-                    <div className="field" style={{ marginTop: '14px' }}>
-                      <label className="field-label" htmlFor="voucher-input">
-                        Kode Voucher
-                      </label>
-                      <input
-                        id="voucher-input"
-                        type="text"
-                        className="input mono"
-                        placeholder="NXR-XXXX-XXXX"
-                        value={voucherCode}
-                        onChange={(e) => setVoucherCode(e.target.value.toUpperCase())}
-                        autoComplete="off"
-                        spellCheck={false}
-                        style={{ fontSize: '16px', letterSpacing: '0.08em', fontWeight: 700 }}
-                        required
-                      />
-                    </div>
-
-                    {demoMode && (
-                      <div
-                        style={{
-                          marginTop: '10px',
-                          padding: '8px 10px',
-                          borderRadius: 'var(--radius-sm)',
-                          background: 'var(--bg-subtle)',
-                          fontSize: '12px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: '8px',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span>Voucher Sandbox:</span>
-                        <div style={{ display: 'flex', gap: '6px' }}>
-                          {['NXR-CPNS-2026', 'NXR-ALL-VIP'].map((sample) => (
-                            <button
-                              key={sample}
-                              type="button"
-                              className="tag tag-cobalt mono"
-                              onClick={() => setVoucherCode(sample)}
-                            >
-                              {sample}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      className="btn btn-primary"
-                      disabled={redeeming}
-                      style={{ width: '100%', marginTop: '14px' }}
-                    >
-                      {redeeming ? 'Memverifikasi Kode...' : 'Tukarkan Kode Voucher'}
-                    </button>
-                  </form>
-
-                  <section className="ws-panel">
-                    <h3 style={{ fontSize: '18px', fontWeight: 800, marginBottom: '12px' }}>
-                      Akses Aktif di Akun Kamu
-                    </h3>
-                    {entitlements.length === 0 ? (
-                      <p style={{ color: 'var(--ink-secondary)', fontSize: '14px' }}>
-                        Belum ada paket berbayar aktif. Paket diagnostik gratis tetap bebas kamu
-                        kerjakan kapan saja.
-                      </p>
-                    ) : (
-                      <ul style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                        {entitlements.map((ent) => (
-                          <li
-                            key={ent.id || ent.scope}
-                            style={{
-                              padding: '12px 14px',
-                              borderRadius: 'var(--radius-sm)',
-                              background: 'var(--bg-subtle)',
-                              display: 'flex',
-                              justifyContent: 'space-between',
-                              alignItems: 'center',
-                              gap: '12px',
-                            }}
-                          >
-                            <div>
-                              <strong style={{ display: 'block', fontSize: '14.5px' }}>
-                                {scopeLabel(ent.scope, catalog)}
-                              </strong>
-                              <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
-                                Berlaku sampai {formatDate(ent.expires_at)}
-                              </span>
-                            </div>
-                            <span className="tag tag-emerald mono">
-                              <CheckCircle2 size={13} /> {daysLeft(ent.expires_at)} hari
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-
-                    <p style={{ marginTop: '16px', fontSize: '13px', color: 'var(--ink-muted)' }}>
-                      Butuh bantuan pembayaran? Hubungi WhatsApp admin di{' '}
-                      <a
-                        href={buildWaUrl(
-                          `Halo Admin Nexora, saya butuh bantuan akun (${session?.user?.email}).`
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{ color: 'var(--cobalt)', fontWeight: 700 }}
-                      >
-                        {ADMIN_WA_DISPLAY}
-                      </a>
-                      .
-                    </p>
-                  </section>
-                </div>
-              </motion.div>
-            )}
-
-            {/* ==============================================================
-                TAB 5B: MATERI PDF & PROGRAM REFERRAL (OPSI A)
+                TAB 5: MATERI PDF & PROGRAM REFERRAL (OPSI A)
                ============================================================== */}
             {tab === 'materials' && (
               <motion.div
@@ -2014,6 +1799,72 @@ export default function StudentWorkspace({
                     </button>
                   </div>
                 </form>
+
+                {/* Active Paid Packages & Payment Sync */}
+                <section className="ws-panel" style={{ marginTop: '16px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <h3 style={{ fontSize: '17px', fontWeight: 800 }}>Paket Berbayar Aktif</h3>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={checkingPayment}
+                      onClick={handleCheckPaymentStatus}
+                    >
+                      <RotateCcw size={13} />{' '}
+                      {checkingPayment ? 'Memeriksa...' : 'Cek Status Pembayaran'}
+                    </button>
+                  </div>
+
+                  {entitlements.length === 0 ? (
+                    <p style={{ color: 'var(--ink-secondary)', fontSize: '13.5px' }}>
+                      Belum ada paket berbayar aktif di akun ini. Paket gratis tetap bisa dikerjakan kapan saja, dan pembelian paket berbayar langsung terbuka dari menu <strong>Katalog Tryout</strong>.
+                    </p>
+                  ) : (
+                    <ul style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                      {entitlements.map((ent) => (
+                        <li
+                          key={ent.id || ent.scope}
+                          style={{
+                            padding: '10px 12px',
+                            borderRadius: 'var(--radius-sm)',
+                            background: 'var(--bg-subtle)',
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            gap: '10px',
+                          }}
+                        >
+                          <div>
+                            <strong style={{ display: 'block', fontSize: '14px' }}>
+                              {scopeLabel(ent.scope, catalog)}
+                            </strong>
+                            <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
+                              Berlaku sampai {formatDate(ent.expires_at)}
+                            </span>
+                          </div>
+                          <span className="tag tag-emerald mono">
+                            <CheckCircle2 size={12} /> {daysLeft(ent.expires_at)} hari
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+
+                  <p style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
+                    Kendala pembayaran? Hubungi WhatsApp admin di{' '}
+                    <a
+                      href={buildWaUrl(
+                        `Halo Admin Nexora, saya butuh bantuan akun (${session?.user?.email}).`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: 'var(--cobalt)', fontWeight: 700 }}
+                    >
+                      {ADMIN_WA_DISPLAY}
+                    </a>
+                    .
+                  </p>
+                </section>
               </motion.div>
             )}
           </AnimatePresence>
@@ -2026,7 +1877,7 @@ export default function StudentWorkspace({
             { id: 'catalog', label: 'Katalog', icon: BookOpen },
             { id: 'history', label: 'Evaluasi', icon: History },
             { id: 'leaderboard', label: 'Peringkat', icon: Trophy },
-            { id: 'voucher', label: 'Voucher', icon: Ticket },
+            { id: 'materials', label: 'Bonus PDF', icon: Gift },
           ].map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;
