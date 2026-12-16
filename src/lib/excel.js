@@ -9,7 +9,21 @@ export function downloadQuestionTemplate(mode = 'skd') {
 
   if (mode === 'skd') {
     const soalSheet = XLSX.utils.aoa_to_sheet([
-      ['Soal', 'A', 'B', 'C', 'D', 'E', 'Jawaban'],
+      [
+        'Soal',
+        'A',
+        'B',
+        'C',
+        'D',
+        'E',
+        'Jawaban',
+        'Gambar Soal',
+        'Gambar A',
+        'Gambar B',
+        'Gambar C',
+        'Gambar D',
+        'Gambar E',
+      ],
       [
         'Perubahan UUD NRI 1945 dilakukan dengan tetap mempertahankan...',
         'Sistem parlementer',
@@ -18,6 +32,12 @@ export function downloadQuestionTemplate(mode = 'skd') {
         'GBHN lima tahunan',
         'Utusan golongan mutlak',
         'B',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
       ],
       [
         'Deret angka: 3, 7, 15, 31, ... Suku berikutnya adalah...',
@@ -27,6 +47,12 @@ export function downloadQuestionTemplate(mode = 'skd') {
         '65',
         '67',
         'C',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
       ],
       [
         'Saat warga lansia kesulitan memakai mesin antrean mandiri, sikap Anda...',
@@ -36,6 +62,12 @@ export function downloadQuestionTemplate(mode = 'skd') {
         'Menyarankan pulang dulu',
         'Menunggu loket sepi',
         'B',
+        '',
+        '',
+        '',
+        '',
+        '',
+        '',
       ],
     ]);
     soalSheet['!cols'] = [
@@ -46,6 +78,12 @@ export function downloadQuestionTemplate(mode = 'skd') {
       { wch: 22 },
       { wch: 22 },
       { wch: 10 },
+      { wch: 24 },
+      { wch: 20 },
+      { wch: 20 },
+      { wch: 20 },
+      { wch: 20 },
+      { wch: 20 },
     ];
 
     const keySheet = XLSX.utils.aoa_to_sheet([
@@ -72,7 +110,25 @@ export function downloadQuestionTemplate(mode = 'skd') {
   }
 
   const regSheet = XLSX.utils.aoa_to_sheet([
-    ['Subtes', 'Topik', 'Soal', 'A', 'B', 'C', 'D', 'E', 'Jawaban', 'Bobot', 'Pembahasan'],
+    [
+      'Subtes',
+      'Topik',
+      'Soal',
+      'A',
+      'B',
+      'C',
+      'D',
+      'E',
+      'Jawaban',
+      'Bobot',
+      'Pembahasan',
+      'Gambar Soal',
+      'Gambar A',
+      'Gambar B',
+      'Gambar C',
+      'Gambar D',
+      'Gambar E',
+    ],
     [
       'PU',
       'Silogisme',
@@ -85,6 +141,12 @@ export function downloadQuestionTemplate(mode = 'skd') {
       'B',
       250,
       'Irisan sebagian atlet yang merupakan ilmuwan pasti mewarisi sifat gemar membaca.',
+      '',
+      '',
+      '',
+      '',
+      '',
+      '',
     ],
   ]);
   regSheet['!cols'] = [
@@ -99,6 +161,12 @@ export function downloadQuestionTemplate(mode = 'skd') {
     { wch: 10 },
     { wch: 8 },
     { wch: 48 },
+    { wch: 24 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 20 },
+    { wch: 20 },
   ];
   XLSX.utils.book_append_sheet(wb, regSheet, 'Soal');
   XLSX.writeFile(wb, 'Template-Soal-Reguler-UTBK-Nexora-v2.xlsx');
@@ -134,12 +202,20 @@ export async function parseQuestionsExcel(file) {
       const soalRows = soalRowsRaw
         .map((r, idx) => ({ r, line: idx + 1 }))
         .filter((x) => nonEmpty(x.r));
+      let soalHeader = [];
       if (
         soalRows.length &&
         String(soalRows[0].r[0] ?? '').trim().toLowerCase() === 'soal'
       ) {
-        soalRows.shift();
+        soalHeader = soalRows.shift().r.map((c) => String(c ?? '').trim().toLowerCase());
       }
+      const sCol = (name, fallback = -1) => {
+        const idx = soalHeader.indexOf(name);
+        return idx >= 0 ? idx : fallback;
+      };
+      const cQImg = sCol('gambar soal', -1);
+      const cOptImgs = LETTERS.map((l) => sCol('gambar ' + l.toLowerCase(), -1));
+
       const keyRows = keyRowsAll.slice(1).filter(nonEmpty);
 
       const questions = [];
@@ -162,23 +238,30 @@ export async function parseQuestionsExcel(file) {
         const subtest = String(k[cSub] ?? '').trim().toUpperCase();
         const topic = cTopic >= 0 ? String(k[cTopic] ?? '').trim() : '';
         const explanation = cExp >= 0 ? String(k[cExp] ?? '').trim() : '';
-        const body = String(r[0] ?? '').trim();
+        const rawBody = String(r[0] ?? '').trim();
+        const image_url = cQImg >= 0 ? String(r[cQImg] ?? '').trim() : '';
+        const body = rawBody || (image_url ? 'Perhatikan gambar berikut.' : '');
 
         const options = [];
+        const option_images = [];
         const letterToIdx = {};
         LETTERS.forEach((letter, n) => {
           const val = String(r[n + 1] ?? '').trim();
-          if (val) {
+          const imgVal = cOptImgs[n] >= 0 ? String(r[cOptImgs[n]] ?? '').trim() : '';
+          if (val || imgVal) {
             letterToIdx[letter] = options.length;
             options.push(val);
+            option_images.push(imgVal);
           }
         });
 
-        if (!body) return errors.push(`Baris ${line}: Teks soal kosong.`);
-        if (options.length < 2) return errors.push(`Baris ${line}: Minimal 2 opsi jawaban.`);
+        if (!body && !image_url) return errors.push(`Baris ${line}: Teks/gambar soal kosong.`);
+        if (options.length < 2) return errors.push(`Baris ${line}: Minimal 2 opsi jawaban (teks atau gambar).`);
         if (!['TWK', 'TIU', 'TKP'].includes(subtest)) {
           return errors.push(`Baris ${line}: Subtes harus TWK, TIU, atau TKP.`);
         }
+
+        const cleanOptImgs = option_images.some(Boolean) ? option_images : [];
 
         if (subtest === 'TKP') {
           const scores = [];
@@ -200,6 +283,8 @@ export async function parseQuestionsExcel(file) {
             topic,
             body,
             options,
+            image_url,
+            option_images: cleanOptImgs,
             option_scores: scores,
             correct_index: scores.indexOf(Math.max(...scores)),
             weight: 5,
@@ -216,6 +301,8 @@ export async function parseQuestionsExcel(file) {
             topic,
             body,
             options,
+            image_url,
+            option_images: cleanOptImgs,
             option_scores: null,
             correct_index: letterToIdx[ans],
             weight: 5,
@@ -245,10 +332,13 @@ export async function parseQuestionsExcel(file) {
   const questions = [];
   const errors = [];
 
+  const cRegQImg = firstHeader.indexOf('gambar soal');
+  const cRegOptImgs = LETTERS.map((l) => firstHeader.indexOf('gambar ' + l.toLowerCase()));
+
   rows.forEach(({ r, line }) => {
     let subtest = 'UMUM';
     let topic = '';
-    let body = '';
+    let rawBody = '';
     let optStart = 1;
     let ansCol = 6;
     let weight = 20;
@@ -257,28 +347,34 @@ export async function parseQuestionsExcel(file) {
     if (isV2Header) {
       subtest = String(r[0] ?? 'UMUM').trim().toUpperCase() || 'UMUM';
       topic = String(r[1] ?? '').trim();
-      body = String(r[2] ?? '').trim();
+      rawBody = String(r[2] ?? '').trim();
       optStart = 3;
       ansCol = 8;
       weight = Number(r[9]) > 0 ? Number(r[9]) : 20;
       explanation = String(r[10] ?? '').trim();
     } else {
-      body = String(r[0] ?? '').trim();
+      rawBody = String(r[0] ?? '').trim();
       explanation = String(r[7] ?? '').trim();
     }
 
+    const image_url = cRegQImg >= 0 ? String(r[cRegQImg] ?? '').trim() : '';
+    const body = rawBody || (image_url ? 'Perhatikan gambar berikut.' : '');
+
     const options = [];
+    const option_images = [];
     const letterToIdx = {};
     LETTERS.forEach((letter, k) => {
       const val = String(r[optStart + k] ?? '').trim();
-      if (val) {
+      const imgVal = cRegOptImgs[k] >= 0 ? String(r[cRegOptImgs[k]] ?? '').trim() : '';
+      if (val || imgVal) {
         letterToIdx[letter] = options.length;
         options.push(val);
+        option_images.push(imgVal);
       }
     });
 
     const ans = String(r[ansCol] ?? '').trim().toUpperCase();
-    if (!body) return errors.push(`Baris ${line}: Teks soal kosong.`);
+    if (!body && !image_url) return errors.push(`Baris ${line}: Teks/gambar soal kosong.`);
     if (options.length < 2) return errors.push(`Baris ${line}: Minimal 2 pilihan jawaban.`);
     if (!(ans in letterToIdx)) {
       return errors.push(`Baris ${line}: Kolom Jawaban harus berisi huruf pilihan terisi (A–E).`);
@@ -289,6 +385,8 @@ export async function parseQuestionsExcel(file) {
       topic,
       body,
       options,
+      image_url,
+      option_images: option_images.some(Boolean) ? option_images : [],
       correct_index: letterToIdx[ans],
       option_scores: null,
       weight,

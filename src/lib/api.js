@@ -732,13 +732,25 @@ export async function loadExamSession({ userId, tryoutId, reviewAttemptId = null
   }
 
   // LIVE SUPABASE
+  const fetchQuestionsSafe = async () => {
+    let res = await supabase
+      .from('questions')
+      .select('id, tryout_id, position, subtest, topic, body, options, image_url, option_images')
+      .eq('tryout_id', tryoutId)
+      .order('position', { ascending: true });
+    if (res.error && /image_url|option_images|column/i.test(res.error.message)) {
+      res = await supabase
+        .from('questions')
+        .select('id, tryout_id, position, subtest, topic, body, options')
+        .eq('tryout_id', tryoutId)
+        .order('position', { ascending: true });
+    }
+    return res;
+  };
+
   const [tryoutRes, qsRes] = await Promise.all([
     supabase.from('tryouts').select('*').eq('id', tryoutId).single(),
-    supabase
-      .from('questions')
-      .select('id, tryout_id, position, subtest, topic, body, options')
-      .eq('tryout_id', tryoutId)
-      .order('position', { ascending: true }),
+    fetchQuestionsSafe(),
   ]);
 
   if (tryoutRes.error) throw new Error(tryoutRes.error.message);
@@ -1048,6 +1060,59 @@ export async function adminDeleteTryout(tryoutId) {
   return true;
 }
 
+export async function adminUploadQuestionImage(file) {
+  if (!file) throw new Error('Pilih file gambar terlebih dahulu.');
+  if (!/^image\/(jpeg|png|webp|svg\+xml|gif)$/i.test(file.type || '')) {
+    throw new Error('Format gambar harus JPG, PNG, WebP, SVG, atau GIF.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Ukuran gambar maksimal 5 MB.');
+  }
+
+  if (isDemoModeActive()) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar lokal.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  const extGuess = (file.type || '').includes('svg')
+    ? 'svg'
+    : (file.type || '').includes('png')
+    ? 'png'
+    : (file.type || '').includes('webp')
+    ? 'webp'
+    : 'jpg';
+  const rawName = String(file.name || `soal.${extGuess}`);
+  const safeName = rawName.replace(/[^a-zA-Z0-9._-]/g, '-').toLowerCase();
+  const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+
+  let bucket = 'question-images';
+  let { error } = await supabase.storage
+    .from(bucket)
+    .upload(path, file, { contentType: file.type, upsert: false });
+
+  if (error && /bucket|not found/i.test(error.message)) {
+    bucket = 'tryout-banners';
+    ({ error } = await supabase.storage
+      .from(bucket)
+      .upload(`questions/${path}`, file, { contentType: file.type, upsert: false }));
+    if (!error) {
+      const { data } = supabase.storage.from(bucket).getPublicUrl(`questions/${path}`);
+      return data?.publicUrl || '';
+    }
+    throw new Error(
+      'Bucket question-images belum aktif. Jalankan file 008_question_images.sql di Supabase SQL Editor terlebih dahulu.'
+    );
+  }
+  if (error) throw new Error(`Gagal mengunggah gambar soal: ${error.message}`);
+
+  const { data } = supabase.storage.from(bucket).getPublicUrl(path);
+  return data?.publicUrl || '';
+}
+
 export async function adminFetchQuestions(tryoutId) {
   if (isDemoModeActive()) {
     const store = readDemoStore();
@@ -1073,6 +1138,8 @@ export async function adminFetchQuestions(tryoutId) {
       topic: q.topic,
       body: q.body,
       options: q.options,
+      image_url: q.image_url || '',
+      option_images: Array.isArray(q.option_images) ? q.option_images : [],
       key: {
         correct_index: k?.correct_index ?? 0,
         option_scores: k?.option_scores ?? null,
@@ -1104,8 +1171,10 @@ export async function adminSaveQuestion(tryoutId, question) {
       position: question.position || nextPos,
       subtest: (question.subtest || 'UMUM').toUpperCase(),
       topic: question.topic || '',
-      body: question.body.trim(),
+      body: (question.body || '').trim(),
       options: question.options,
+      image_url: String(question.image_url || '').trim(),
+      option_images: Array.isArray(question.option_images) ? question.option_images : [],
       key: {
         correct_index: Number(question.key?.correct_index ?? 0),
         option_scores: question.key?.option_scores ?? null,
@@ -1118,19 +1187,45 @@ export async function adminSaveQuestion(tryoutId, question) {
     return created;
   }
 
+  const imageUrl = String(question.image_url || '').trim();
+  const optImages = Array.isArray(question.option_images)
+    ? question.option_images.map((u) => String(u || '').trim())
+    : [];
+  const hasAnyImage = Boolean(imageUrl || optImages.some(Boolean));
+
+  const baseFields = {
+    subtest: (question.subtest || 'UMUM').toUpperCase(),
+    topic: question.topic || '',
+    body: (question.body || '').trim(),
+    options: question.options,
+  };
+  const withImgFields = {
+    ...baseFields,
+    image_url: imageUrl,
+    option_images: optImages,
+  };
+
   let qRow;
   if (question.id) {
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('questions')
-      .update({
-        subtest: (question.subtest || 'UMUM').toUpperCase(),
-        topic: question.topic || '',
-        body: question.body.trim(),
-        options: question.options,
-      })
+      .update(withImgFields)
       .eq('id', question.id)
       .select('*')
       .single();
+    if (error && /image_url|option_images|column/i.test(error.message)) {
+      if (hasAnyImage) {
+        throw new Error(
+          'Kolom gambar soal belum aktif di Supabase. Jalankan file 008_question_images.sql di Supabase SQL Editor terlebih dahulu.'
+        );
+      }
+      ({ data, error } = await supabase
+        .from('questions')
+        .update(baseFields)
+        .eq('id', question.id)
+        .select('*')
+        .single());
+    }
     if (error) throw new Error(error.message);
     qRow = data;
   } else {
@@ -1141,18 +1236,31 @@ export async function adminSaveQuestion(tryoutId, question) {
       .order('position', { ascending: false })
       .limit(1);
     const nextPos = (lastRows?.[0]?.position ?? 0) + 1;
-    const { data, error } = await supabase
+    let { data, error } = await supabase
       .from('questions')
       .insert({
         tryout_id: tryoutId,
         position: nextPos,
-        subtest: (question.subtest || 'UMUM').toUpperCase(),
-        topic: question.topic || '',
-        body: question.body.trim(),
-        options: question.options,
+        ...withImgFields,
       })
       .select('*')
       .single();
+    if (error && /image_url|option_images|column/i.test(error.message)) {
+      if (hasAnyImage) {
+        throw new Error(
+          'Kolom gambar soal belum aktif di Supabase. Jalankan file 008_question_images.sql di Supabase SQL Editor terlebih dahulu.'
+        );
+      }
+      ({ data, error } = await supabase
+        .from('questions')
+        .insert({
+          tryout_id: tryoutId,
+          position: nextPos,
+          ...baseFields,
+        })
+        .select('*')
+        .single());
+    }
     if (error) throw new Error(error.message);
     qRow = data;
   }
@@ -1185,6 +1293,8 @@ export async function adminBulkInsertQuestions(tryoutId, questionsList) {
         topic: q.topic || '',
         body: q.body,
         options: q.options,
+        image_url: String(q.image_url || '').trim(),
+        option_images: Array.isArray(q.option_images) ? q.option_images : [],
         key: {
           correct_index: Number(q.correct_index ?? 0),
           option_scores: q.option_scores ?? null,
@@ -1205,7 +1315,13 @@ export async function adminBulkInsertQuestions(tryoutId, questionsList) {
     .limit(1);
   const startPos = lastRows?.[0]?.position ?? 0;
 
-  const { data: inserted, error } = await supabase
+  const hasBatchImages = questionsList.some(
+    (q) =>
+      String(q.image_url || '').trim() ||
+      (Array.isArray(q.option_images) && q.option_images.some((u) => String(u || '').trim()))
+  );
+
+  let { data: inserted, error } = await supabase
     .from('questions')
     .insert(
       questionsList.map((q, idx) => ({
@@ -1215,9 +1331,34 @@ export async function adminBulkInsertQuestions(tryoutId, questionsList) {
         topic: q.topic || '',
         body: q.body,
         options: q.options,
+        image_url: String(q.image_url || '').trim(),
+        option_images: Array.isArray(q.option_images)
+          ? q.option_images.map((u) => String(u || '').trim())
+          : [],
       }))
     )
     .select('id, position');
+
+  if (error && /image_url|option_images|column/i.test(error.message)) {
+    if (hasBatchImages) {
+      throw new Error(
+        'Kolom gambar soal belum aktif di Supabase. Jalankan file 008_question_images.sql di Supabase SQL Editor terlebih dahulu.'
+      );
+    }
+    ({ data: inserted, error } = await supabase
+      .from('questions')
+      .insert(
+        questionsList.map((q, idx) => ({
+          tryout_id: tryoutId,
+          position: startPos + idx + 1,
+          subtest: (q.subtest || 'UMUM').toUpperCase(),
+          topic: q.topic || '',
+          body: q.body,
+          options: q.options,
+        }))
+      )
+      .select('id, position'));
+  }
   if (error) throw new Error(error.message);
 
   const keys = inserted.map((row) => {

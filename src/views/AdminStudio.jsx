@@ -40,6 +40,7 @@ import {
   resolveTryoutBanner,
   adminFetchQuestions,
   adminSaveQuestion,
+  adminUploadQuestionImage,
   adminBulkInsertQuestions,
   adminDeleteQuestion,
   adminClearQuestions,
@@ -104,7 +105,9 @@ const EMPTY_QUESTION = {
   subtest: 'TWK',
   topic: '',
   body: '',
+  image_url: '',
   options: ['', '', '', '', ''],
+  option_images: ['', '', '', '', ''],
   key: {
     correct_index: 0,
     option_scores: [1, 2, 3, 4, 5],
@@ -159,6 +162,8 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
   const [editingTryout, setEditingTryout] = useState(null);
   const [savingTryout, setSavingTryout] = useState(false);
   const [uploadingBanner, setUploadingBanner] = useState(false);
+  const [uploadingQImg, setUploadingQImg] = useState(null); // null | 'body' | 'opt-0'..'opt-4'
+  const [showUrlSlot, setShowUrlSlot] = useState({});
 
   const [activeBank, setActiveBank] = useState(null);
   const [bankQuestions, setBankQuestions] = useState([]);
@@ -344,15 +349,71 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
     await loadBankQuestions(t.id);
   };
 
+  const uploadImgForQuestion = async (file, target) => {
+    if (!file) return;
+    const busyKey = target === 'body' ? 'body' : `opt-${target}`;
+    setUploadingQImg(busyKey);
+    try {
+      const url = await adminUploadQuestionImage(file);
+      setEditingQuestion((prev) => {
+        if (!prev) return prev;
+        if (target === 'body') {
+          return { ...prev, image_url: url };
+        }
+        const nextImgs = [...(prev.option_images || ['', '', '', '', ''])];
+        while (nextImgs.length < 5) nextImgs.push('');
+        nextImgs[target] = url;
+        return { ...prev, option_images: nextImgs };
+      });
+      notify.success(
+        target === 'body'
+          ? 'Gambar soal berhasil dilampirkan!'
+          : `Gambar opsi ${String.fromCharCode(65 + target)} berhasil dilampirkan!`
+      );
+    } catch (err) {
+      notify.error(err.message || 'Gagal mengunggah gambar soal.');
+    } finally {
+      setUploadingQImg(null);
+    }
+  };
+
+  const handlePasteQuestionImage = (e, target) => {
+    const items = e.clipboardData?.items;
+    if (!items) return;
+    for (const item of items) {
+      if (item.type && item.type.startsWith('image/')) {
+        const blob = item.getAsFile();
+        if (blob) {
+          e.preventDefault();
+          uploadImgForQuestion(blob, target);
+          return;
+        }
+      }
+    }
+  };
+
   const handleSaveQuestion = async (e) => {
     e.preventDefault();
-    const cleanOpts = editingQuestion.options.map((o) => o.trim()).filter(Boolean);
-    if (!editingQuestion.body.trim()) {
-      notify.error('Teks pertanyaan wajib diisi.');
+    const qImg = String(editingQuestion.image_url || '').trim();
+    const rawBody = String(editingQuestion.body || '').trim();
+
+    if (!rawBody && !qImg) {
+      notify.error('Isi teks pertanyaan atau unggah gambar soal.');
       return;
     }
-    if (cleanOpts.length < 2) {
-      notify.error('Isi minimal 2 pilihan jawaban.');
+
+    const activeSlots = [];
+    [0, 1, 2, 3, 4].forEach((i) => {
+      const text = String(editingQuestion.options?.[i] || '').trim();
+      const img = String(editingQuestion.option_images?.[i] || '').trim();
+      const score = Number(editingQuestion.key?.option_scores?.[i]) || 1;
+      if (text || img) {
+        activeSlots.push({ origIdx: i, text, img, score });
+      }
+    });
+
+    if (activeSlots.length < 2) {
+      notify.error('Isi minimal 2 pilihan jawaban (berupa teks atau gambar).');
       return;
     }
 
@@ -360,20 +421,28 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
       activeBank.scoring_mode === 'skd' &&
       editingQuestion.subtest.trim().toUpperCase() === 'TKP';
 
+    const cleanOpts = activeSlots.map((s) => s.text);
+    const cleanOptImgs = activeSlots.some((s) => s.img) ? activeSlots.map((s) => s.img) : [];
+    const activeScores = activeSlots.map((s) => s.score);
+    const mappedCorrect = activeSlots.findIndex(
+      (s) => s.origIdx === Number(editingQuestion.key.correct_index)
+    );
+
     const payload = {
       ...editingQuestion,
+      body: rawBody || 'Perhatikan gambar berikut.',
+      image_url: qImg,
       subtest: editingQuestion.subtest.trim().toUpperCase() || 'UMUM',
       options: cleanOpts,
+      option_images: cleanOptImgs,
       key: {
         ...editingQuestion.key,
-        option_scores: isTkp
-          ? editingQuestion.key.option_scores.slice(0, cleanOpts.length).map((n) => Number(n) || 1)
-          : null,
+        option_scores: isTkp ? activeScores : null,
         correct_index: isTkp
-          ? editingQuestion.key.option_scores
-              .slice(0, cleanOpts.length)
-              .indexOf(Math.max(...editingQuestion.key.option_scores.slice(0, cleanOpts.length)))
-          : Math.min(Number(editingQuestion.key.correct_index) || 0, cleanOpts.length - 1),
+          ? activeScores.indexOf(Math.max(...activeScores))
+          : mappedCorrect >= 0
+          ? mappedCorrect
+          : 0,
       },
     };
 
@@ -1180,13 +1249,16 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
                     <button
                       type="button"
                       className="btn btn-accent"
-                      onClick={() =>
+                      onClick={() => {
+                        setShowUrlSlot({});
                         setEditingQuestion({
                           ...EMPTY_QUESTION,
+                          options: ['', '', '', '', ''],
+                          option_images: ['', '', '', '', ''],
                           subtest: activeBank.scoring_mode === 'skd' ? 'TWK' : 'PU',
-                          key: { ...EMPTY_QUESTION.key },
-                        })
-                      }
+                          key: { ...EMPTY_QUESTION.key, option_scores: [1, 2, 3, 4, 5] },
+                        });
+                      }}
                     >
                       <Plus size={16} /> Tambah Soal Manual
                     </button>
@@ -1357,25 +1429,94 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
                       </div>
 
                       <div className="field">
-                        <label className="field-label">Naskah Pertanyaan</label>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <label className="field-label">
+                            Naskah & Gambar Pertanyaan{' '}
+                            <span style={{ fontWeight: 500, color: 'var(--ink-muted)' }}>
+                              (bisa langsung Ctrl+V paste screenshot!)
+                            </span>
+                          </label>
+                          <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                            <label
+                              className="btn btn-outline btn-sm"
+                              style={{ cursor: uploadingQImg === 'body' ? 'wait' : 'pointer' }}
+                            >
+                              <ImageIcon size={14} />{' '}
+                              {uploadingQImg === 'body'
+                                ? 'Mengunggah...'
+                                : editingQuestion.image_url
+                                ? 'Ganti Gambar Soal'
+                                : 'Gambar Soal'}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp,image/svg+xml,image/gif"
+                                disabled={uploadingQImg === 'body'}
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0];
+                                  e.target.value = '';
+                                  if (f) uploadImgForQuestion(f, 'body');
+                                }}
+                                style={{ display: 'none' }}
+                              />
+                            </label>
+                            <button
+                              type="button"
+                              className="btn btn-subtle btn-sm"
+                              onClick={() =>
+                                setShowUrlSlot((prev) => ({ ...prev, body: !prev.body }))
+                              }
+                            >
+                              Link URL
+                            </button>
+                          </div>
+                        </div>
+
                         <textarea
                           className="textarea"
-                          placeholder="Tulis teks pertanyaan lengkap di sini..."
+                          placeholder="Tulis teks pertanyaan (atau tekan Ctrl+V di sini untuk menempel gambar soal TIU Figural)..."
                           value={editingQuestion.body}
+                          onPaste={(e) => handlePasteQuestionImage(e, 'body')}
                           onChange={(e) =>
                             setEditingQuestion({ ...editingQuestion, body: e.target.value })
                           }
-                          required
+                          required={!String(editingQuestion.image_url || '').trim()}
                         />
+
+                        {(showUrlSlot.body || editingQuestion.image_url?.startsWith('http')) && (
+                          <input
+                            className="input mono"
+                            style={{ fontSize: '12.5px' }}
+                            placeholder="https://... (URL gambar soal opsional)"
+                            value={editingQuestion.image_url || ''}
+                            onChange={(e) =>
+                              setEditingQuestion({ ...editingQuestion, image_url: e.target.value })
+                            }
+                          />
+                        )}
+
+                        {editingQuestion.image_url && (
+                          <div className="adm-q-img-preview">
+                            <img src={editingQuestion.image_url} alt="Pratinjau gambar soal" />
+                            <button
+                              type="button"
+                              className="btn btn-danger btn-sm"
+                              onClick={() =>
+                                setEditingQuestion({ ...editingQuestion, image_url: '' })
+                              }
+                            >
+                              <Trash2 size={13} /> Hapus Gambar
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                         <span className="field-label">
-                          Pilihan Jawaban{' '}
+                          Pilihan Jawaban — Teks & Gambar Figural{' '}
                           {activeBank.scoring_mode === 'skd' &&
                           editingQuestion.subtest.trim().toUpperCase() === 'TKP'
                             ? '(Isi Bobot 1–5 untuk tiap opsi TKP)'
-                            : '(Ketuk huruf A–E untuk menetapkan kunci jawaban)'}
+                            : '(Ketuk huruf A–E untuk menetapkan kunci; bisa Ctrl+V gambar di kotak opsi)'}
                         </span>
 
                         {[0, 1, 2, 3, 4].map((idx) => {
@@ -1383,71 +1524,128 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
                           const isTkp =
                             activeBank.scoring_mode === 'skd' &&
                             editingQuestion.subtest.trim().toUpperCase() === 'TKP';
+                          const optImg = editingQuestion.option_images?.[idx] || '';
+                          const isUploadingOpt = uploadingQImg === `opt-${idx}`;
+
                           return (
-                            <div key={letter} className="adm-opt-row">
-                              {!isTkp ? (
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    setEditingQuestion({
-                                      ...editingQuestion,
-                                      key: { ...editingQuestion.key, correct_index: idx },
-                                    })
+                            <div key={letter} className="adm-opt-block">
+                              <div className="adm-opt-row">
+                                {!isTkp ? (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setEditingQuestion({
+                                        ...editingQuestion,
+                                        key: { ...editingQuestion.key, correct_index: idx },
+                                      })
+                                    }
+                                    className={`btn btn-sm mono ${
+                                      editingQuestion.key.correct_index === idx
+                                        ? 'btn-accent'
+                                        : 'btn-subtle'
+                                    }`}
+                                    style={{ width: '40px', flexShrink: 0 }}
+                                    title={`Jadikan ${letter} sebagai kunci jawaban`}
+                                  >
+                                    {letter}
+                                  </button>
+                                ) : (
+                                  <span
+                                    className="tag tag-neutral mono"
+                                    style={{ width: '36px', justifyContent: 'center', flexShrink: 0 }}
+                                  >
+                                    {letter}
+                                  </span>
+                                )}
+
+                                <input
+                                  className="input"
+                                  style={{ flex: 1, minWidth: '160px' }}
+                                  placeholder={
+                                    optImg
+                                      ? `Keterangan gambar ${letter} (boleh dikosongkan)`
+                                      : `Teks pilihan ${letter} atau Ctrl+V gambar...`
                                   }
-                                  className={`btn btn-sm mono ${
-                                    editingQuestion.key.correct_index === idx
-                                      ? 'btn-accent'
-                                      : 'btn-subtle'
-                                  }`}
-                                  style={{ width: '40px', flexShrink: 0 }}
-                                  title={`Jadikan ${letter} sebagai kunci jawaban`}
-                                >
-                                  {letter}
-                                </button>
-                              ) : (
-                                <span
-                                  className="tag tag-neutral mono"
-                                  style={{ width: '36px', justifyContent: 'center', flexShrink: 0 }}
-                                >
-                                  {letter}
-                                </span>
-                              )}
-
-                              <input
-                                className="input"
-                                style={{ flex: 1, minWidth: '180px' }}
-                                placeholder={`Teks pilihan ${letter}${idx === 4 ? ' (opsional)' : ''}`}
-                                value={editingQuestion.options[idx] || ''}
-                                onChange={(e) => {
-                                  const nextOpts = [...editingQuestion.options];
-                                  nextOpts[idx] = e.target.value;
-                                  setEditingQuestion({ ...editingQuestion, options: nextOpts });
-                                }}
-                                required={idx < 2}
-                              />
-
-                              {isTkp && (
-                                <select
-                                  className="select mono adm-tkp-score"
-                                  style={{ width: '104px', flexShrink: 0 }}
-                                  value={editingQuestion.key.option_scores?.[idx] ?? 1}
+                                  value={editingQuestion.options[idx] || ''}
+                                  onPaste={(e) => handlePasteQuestionImage(e, idx)}
                                   onChange={(e) => {
-                                    const scores = [
-                                      ...(editingQuestion.key.option_scores || [1, 2, 3, 4, 5]),
-                                    ];
-                                    scores[idx] = Number(e.target.value);
-                                    setEditingQuestion({
-                                      ...editingQuestion,
-                                      key: { ...editingQuestion.key, option_scores: scores },
-                                    });
+                                    const nextOpts = [...editingQuestion.options];
+                                    nextOpts[idx] = e.target.value;
+                                    setEditingQuestion({ ...editingQuestion, options: nextOpts });
+                                  }}
+                                />
+
+                                <label
+                                  className={`btn btn-sm ${optImg ? 'btn-outline' : 'btn-subtle'}`}
+                                  title={`Unggah gambar opsi ${letter}`}
+                                  style={{
+                                    flexShrink: 0,
+                                    padding: '0 10px',
+                                    cursor: isUploadingOpt ? 'wait' : 'pointer',
                                   }}
                                 >
-                                  {[5, 4, 3, 2, 1].map((pt) => (
-                                    <option key={pt} value={pt}>
-                                      Skor {pt}
-                                    </option>
-                                  ))}
-                                </select>
+                                  <ImageIcon size={15} />
+                                  <span className="adm-opt-img-label">
+                                    {isUploadingOpt ? '...' : optImg ? 'Ganti' : 'Gambar'}
+                                  </span>
+                                  <input
+                                    type="file"
+                                    accept="image/jpeg,image/png,image/webp,image/svg+xml,image/gif"
+                                    disabled={isUploadingOpt}
+                                    onChange={(e) => {
+                                      const f = e.target.files?.[0];
+                                      e.target.value = '';
+                                      if (f) uploadImgForQuestion(f, idx);
+                                    }}
+                                    style={{ display: 'none' }}
+                                  />
+                                </label>
+
+                                {isTkp && (
+                                  <select
+                                    className="select mono adm-tkp-score"
+                                    style={{ width: '104px', flexShrink: 0 }}
+                                    value={editingQuestion.key.option_scores?.[idx] ?? 1}
+                                    onChange={(e) => {
+                                      const scores = [
+                                        ...(editingQuestion.key.option_scores || [1, 2, 3, 4, 5]),
+                                      ];
+                                      scores[idx] = Number(e.target.value);
+                                      setEditingQuestion({
+                                        ...editingQuestion,
+                                        key: { ...editingQuestion.key, option_scores: scores },
+                                      });
+                                    }}
+                                  >
+                                    {[5, 4, 3, 2, 1].map((pt) => (
+                                      <option key={pt} value={pt}>
+                                        Skor {pt}
+                                      </option>
+                                    ))}
+                                  </select>
+                                )}
+                              </div>
+
+                              {optImg && (
+                                <div className="adm-opt-img-preview">
+                                  <img src={optImg} alt={`Gambar opsi ${letter}`} />
+                                  <button
+                                    type="button"
+                                    className="btn btn-danger btn-sm"
+                                    onClick={() => {
+                                      const nextImgs = [
+                                        ...(editingQuestion.option_images || ['', '', '', '', '']),
+                                      ];
+                                      nextImgs[idx] = '';
+                                      setEditingQuestion({
+                                        ...editingQuestion,
+                                        option_images: nextImgs,
+                                      });
+                                    }}
+                                  >
+                                    <X size={13} /> Hapus Gambar {letter}
+                                  </button>
+                                </div>
                               )}
                             </div>
                           );
@@ -1502,6 +1700,11 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
                             <span className="tag tag-emerald mono">
                               Kunci: {String.fromCharCode(65 + (q.key?.correct_index ?? 0))}
                             </span>
+                            {(q.image_url || (q.option_images || []).some(Boolean)) && (
+                              <span className="tag tag-amber mono">
+                                <ImageIcon size={11} /> Gambar Figural
+                              </span>
+                            )}
                           </div>
 
                           <div style={{ display: 'flex', gap: '6px', flexShrink: 0 }}>
@@ -1509,11 +1712,16 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
                               type="button"
                               className="btn btn-subtle btn-sm"
                               onClick={() => {
+                                setShowUrlSlot({});
                                 const padded = [...(q.options || [])];
                                 while (padded.length < 5) padded.push('');
+                                const paddedImgs = [...(q.option_images || [])];
+                                while (paddedImgs.length < 5) paddedImgs.push('');
                                 setEditingQuestion({
                                   ...q,
+                                  image_url: q.image_url || '',
                                   options: padded,
+                                  option_images: paddedImgs,
                                   key: {
                                     correct_index: q.key?.correct_index ?? 0,
                                     option_scores: q.key?.option_scores || [1, 2, 3, 4, 5],
@@ -1550,6 +1758,23 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
                         </div>
 
                         <p style={{ fontWeight: 600, fontSize: '14.5px', marginTop: '10px' }}>{q.body}</p>
+                        {q.image_url && (
+                          <div className="adm-list-q-thumb">
+                            <img src={q.image_url} alt={`Gambar soal #${idx + 1}`} loading="lazy" />
+                          </div>
+                        )}
+                        {Array.isArray(q.option_images) && q.option_images.some(Boolean) && (
+                          <div className="adm-list-opt-thumbs">
+                            {q.option_images.map((imgUrl, oIdx) =>
+                              imgUrl ? (
+                                <div key={oIdx} className="adm-list-opt-thumb">
+                                  <span className="mono">{String.fromCharCode(65 + oIdx)}</span>
+                                  <img src={imgUrl} alt={`Opsi ${String.fromCharCode(65 + oIdx)}`} loading="lazy" />
+                                </div>
+                              ) : null
+                            )}
+                          </div>
+                        )}
                         {q.key?.explanation && (
                           <p style={{ marginTop: '6px', fontSize: '13px', color: 'var(--ink-secondary)' }}>
                             <strong>Pembahasan:</strong> {q.key.explanation}

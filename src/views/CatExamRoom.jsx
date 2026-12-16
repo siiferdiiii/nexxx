@@ -17,6 +17,7 @@ import {
   Share2,
   Maximize2,
   Minimize2,
+  ZoomIn,
 } from 'lucide-react';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
 import BrandLogo from '../components/BrandLogo.jsx';
@@ -82,6 +83,7 @@ export default function CatExamRoom({
   // Review filter & Viral Reward popup state
   const [reviewFilter, setReviewFilter] = useState('semua'); // semua | evaluasi | kosong | benar
   const [showRewardModal, setShowRewardModal] = useState(false);
+  const [zoomImg, setZoomImg] = useState(null); // { src, caption } | null
   const [prepStep, setPrepStep] = useState(0); // 3 -> 2 -> 1 -> 0 preparation countdown
   const [isFullscreen, setIsFullscreen] = useState(() => isFullscreenActive());
   const fsSupported = isFullscreenSupported();
@@ -437,6 +439,44 @@ export default function CatExamRoom({
     );
   }
 
+  const renderZoomModal = () => (
+    <AnimatePresence>
+      {zoomImg && (
+        <motion.div
+          className="modal-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onClick={() => setZoomImg(null)}
+          style={{ zIndex: 1300 }}
+        >
+          <motion.div
+            className="cat-zoom-dialog"
+            initial={{ scale: 0.94, opacity: 0 }}
+            animate={{ scale: 1, opacity: 1 }}
+            exit={{ scale: 0.94, opacity: 0 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="cat-zoom-head">
+              <strong style={{ fontSize: '14px' }}>{zoomImg.caption || 'Pratinjau Gambar'}</strong>
+              <button
+                type="button"
+                className="btn btn-subtle btn-sm"
+                onClick={() => setZoomImg(null)}
+                aria-label="Tutup perbesaran gambar"
+              >
+                <X size={16} /> Tutup
+              </button>
+            </div>
+            <div className="cat-zoom-canvas">
+              <img src={zoomImg.src} alt={zoomImg.caption || 'Gambar soal diperbesar'} />
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+
   // ============================================================================
   // POST-EXAM RESULT & DIAGNOSTIC PEMBAHASAN VIEW
   // ============================================================================
@@ -709,21 +749,76 @@ export default function CatExamRoom({
                   )}
                 </div>
 
-                <p style={{ fontSize: '15.5px', fontWeight: 600, lineHeight: 1.6 }}>{q.body}</p>
+                {q.body && (
+                  <p style={{ fontSize: '15.5px', fontWeight: 600, lineHeight: 1.6 }}>{q.body}</p>
+                )}
+
+                {q.image_url && (
+                  <div
+                    className="cat-q-figure is-review"
+                    role="button"
+                    tabIndex={0}
+                    onClick={() =>
+                      setZoomImg({ src: q.image_url, caption: `Gambar Soal Nomor ${idx + 1}` })
+                    }
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        setZoomImg({ src: q.image_url, caption: `Gambar Soal Nomor ${idx + 1}` });
+                      }
+                    }}
+                  >
+                    <img src={q.image_url} alt={`Gambar soal nomor ${idx + 1}`} loading="lazy" />
+                    <span className="cat-zoom-pill">
+                      <ZoomIn size={13} /> Perbesar
+                    </span>
+                  </div>
+                )}
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {(q.options || []).map((opt, optIdx) => {
                     const isBest = optIdx === rv.correct_index;
                     const isUser = picked === optIdx;
+                    const optImg = q.option_images?.[optIdx] || '';
                     let cls = 'cat-review-opt';
                     if (isBest) cls += ' is-best';
                     else if (isUser && !isBest) cls += ' is-user-wrong';
 
                     return (
                       <div key={optIdx} className={cls}>
-                        <div style={{ display: 'flex', gap: '10px' }}>
+                        <div style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', flex: 1, minWidth: 0 }}>
                           <strong className="mono">{String.fromCharCode(65 + optIdx)}.</strong>
-                          <span>{opt}</span>
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                            {optImg && (
+                              <div
+                                className="cat-review-opt-img"
+                                role="button"
+                                tabIndex={0}
+                                onClick={() =>
+                                  setZoomImg({
+                                    src: optImg,
+                                    caption: `Soal ${idx + 1} · Opsi ${String.fromCharCode(65 + optIdx)}`,
+                                  })
+                                }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || e.key === ' ') {
+                                    e.preventDefault();
+                                    setZoomImg({
+                                      src: optImg,
+                                      caption: `Soal ${idx + 1} · Opsi ${String.fromCharCode(65 + optIdx)}`,
+                                    });
+                                  }
+                                }}
+                              >
+                                <img
+                                  src={optImg}
+                                  alt={`Opsi ${String.fromCharCode(65 + optIdx)}`}
+                                  loading="lazy"
+                                />
+                              </div>
+                            )}
+                            {opt && <span>{opt}</span>}
+                          </div>
                         </div>
                         <div style={{ display: 'flex', gap: '6px', alignItems: 'center', flexShrink: 0 }}>
                           {isTkp && Array.isArray(rv.option_scores) && (
@@ -771,6 +866,7 @@ export default function CatExamRoom({
           referralSummary={referralSummary}
           studyMaterials={studyMaterials}
         />
+        {renderZoomModal()}
       </div>
     );
   }
@@ -1085,28 +1181,161 @@ export default function CatExamRoom({
               exit={{ opacity: 0, x: -10 }}
               transition={{ duration: 0.15 }}
             >
-              <p className={`cat-q-body size-${fontScale}`}>{currentQuestion.body}</p>
+              {currentQuestion.body && (
+                <p className={`cat-q-body size-${fontScale}`}>{currentQuestion.body}</p>
+              )}
 
-              <div className="cat-options" role="radiogroup" aria-label={`Pilihan jawaban soal ${currentIdx + 1}`}>
-                {(currentQuestion.options || []).map((optText, optIdx) => {
-                  const isPicked = pickedOption === optIdx;
-                  return (
-                    <button
-                      key={optIdx}
-                      type="button"
-                      role="radio"
-                      aria-checked={isPicked}
-                      className={`cat-opt-btn ${isPicked ? 'is-selected' : ''}`}
-                      onClick={() => selectOption(currentQuestion.id, optIdx)}
-                    >
-                      <span className="cat-opt-key">{String.fromCharCode(65 + optIdx)}</span>
-                      <span style={{ flex: 1, paddingTop: '3px', fontSize: fontScale === 'lg' ? '17px' : '15px' }}>
-                        {optText}
-                      </span>
-                    </button>
+              {currentQuestion.image_url && (
+                <div
+                  className="cat-q-figure"
+                  role="button"
+                  tabIndex={0}
+                  aria-label="Perbesar gambar soal"
+                  onClick={() =>
+                    setZoomImg({
+                      src: currentQuestion.image_url,
+                      caption: `Gambar Soal Nomor ${currentIdx + 1}`,
+                    })
+                  }
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setZoomImg({
+                        src: currentQuestion.image_url,
+                        caption: `Gambar Soal Nomor ${currentIdx + 1}`,
+                      });
+                    }
+                  }}
+                >
+                  <img
+                    src={currentQuestion.image_url}
+                    alt={`Gambar soal nomor ${currentIdx + 1}`}
+                  />
+                  <span className="cat-zoom-pill">
+                    <ZoomIn size={13} /> Perbesar
+                  </span>
+                </div>
+              )}
+
+              {(() => {
+                const optImgs = Array.isArray(currentQuestion.option_images)
+                  ? currentQuestion.option_images
+                  : [];
+                const hasOptImages = optImgs.some(Boolean);
+                const isFiguralGrid =
+                  hasOptImages &&
+                  (currentQuestion.options || []).every(
+                    (t) => String(t || '').trim().length <= 32
                   );
-                })}
-              </div>
+
+                return (
+                  <div
+                    className={`cat-options ${isFiguralGrid ? 'is-figural-grid' : ''}`}
+                    role="radiogroup"
+                    aria-label={`Pilihan jawaban soal ${currentIdx + 1}`}
+                  >
+                    {(currentQuestion.options || []).map((optText, optIdx) => {
+                      const isPicked = pickedOption === optIdx;
+                      const optImg = optImgs[optIdx] || '';
+                      const letter = String.fromCharCode(65 + optIdx);
+
+                      if (isFiguralGrid) {
+                        return (
+                          <button
+                            key={optIdx}
+                            type="button"
+                            role="radio"
+                            aria-checked={isPicked}
+                            className={`cat-opt-btn is-figural-card ${isPicked ? 'is-selected' : ''}`}
+                            onClick={() => selectOption(currentQuestion.id, optIdx)}
+                          >
+                            <div className="cat-figural-top">
+                              <span className="cat-opt-key">{letter}</span>
+                              {optImg && (
+                                <span
+                                  role="button"
+                                  tabIndex={0}
+                                  className="cat-opt-zoom-btn"
+                                  title={`Perbesar gambar opsi ${letter}`}
+                                  aria-label={`Perbesar gambar opsi ${letter}`}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setZoomImg({
+                                      src: optImg,
+                                      caption: `Soal ${currentIdx + 1} · Pilihan ${letter}`,
+                                    });
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter' || e.key === ' ') {
+                                      e.preventDefault();
+                                      e.stopPropagation();
+                                      setZoomImg({
+                                        src: optImg,
+                                        caption: `Soal ${currentIdx + 1} · Pilihan ${letter}`,
+                                      });
+                                    }
+                                  }}
+                                >
+                                  <ZoomIn size={13} />
+                                </span>
+                              )}
+                            </div>
+
+                            {optImg && (
+                              <div className="cat-figural-img-pad">
+                                <img src={optImg} alt={`Pilihan ${letter}`} />
+                              </div>
+                            )}
+
+                            {optText && (
+                              <span
+                                style={{
+                                  fontSize: fontScale === 'lg' ? '15.5px' : '14px',
+                                  fontWeight: 600,
+                                  textAlign: 'center',
+                                  width: '100%',
+                                }}
+                              >
+                                {optText}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      }
+
+                      return (
+                        <button
+                          key={optIdx}
+                          type="button"
+                          role="radio"
+                          aria-checked={isPicked}
+                          className={`cat-opt-btn ${isPicked ? 'is-selected' : ''}`}
+                          onClick={() => selectOption(currentQuestion.id, optIdx)}
+                        >
+                          <span className="cat-opt-key">{letter}</span>
+                          <span
+                            style={{
+                              flex: 1,
+                              paddingTop: '3px',
+                              fontSize: fontScale === 'lg' ? '17px' : '15px',
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: '8px',
+                            }}
+                          >
+                            {optImg && (
+                              <span className="cat-inline-opt-img">
+                                <img src={optImg} alt={`Pilihan ${letter}`} />
+                              </span>
+                            )}
+                            {optText && <span>{optText}</span>}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
             </motion.div>
           </AnimatePresence>
 
@@ -1275,6 +1504,7 @@ export default function CatExamRoom({
           </motion.div>
         )}
       </AnimatePresence>
+      {renderZoomModal()}
     </div>
   );
 }
