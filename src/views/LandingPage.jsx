@@ -1078,50 +1078,63 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
             )}
 
             <div className="ed-free-callout">
-              <div>
-                <h3 style={{ fontSize: '19px', fontWeight: 800 }}>
-                  Ingin menguji kualitas soal dan antarmuka CAT lebih dulu?
-                </h3>
-                <p style={{ color: 'var(--ink-secondary)', fontSize: '14.5px', marginTop: '4px' }}>
-                  Paket diagnostik SKD CPNS & UTBK-SNBT dapat langsung dikerjakan gratis tanpa kode voucher.
-                </p>
+              <div className="ed-free-callout-body">
+                <div>
+                  <span className="tag tag-emerald mono" style={{ marginBottom: '8px' }}>
+                    COBA GRATIS TANPA VOUCHER
+                  </span>
+                  <h3 style={{ fontSize: '20px', fontWeight: 800, lineHeight: 1.25 }}>
+                    Ingin menguji kualitas soal dan antarmuka CAT lebih dulu?
+                  </h3>
+                  <p style={{ color: 'var(--ink-secondary)', fontSize: '14.5px', marginTop: '6px' }}>
+                    Paket diagnostik SKD CPNS & UTBK-SNBT dapat langsung dikerjakan gratis begitu kamu masuk.
+                  </p>
+                </div>
+                <div className="ed-free-callout-actions">
+                  {isSupabaseConfigured ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => onOpenAuth('daftar')}
+                      >
+                        Daftar Akun Gratis
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => onOpenAuth('masuk')}
+                      >
+                        Masuk Akun
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-primary"
+                        onClick={() => onQuickDemo('student')}
+                      >
+                        Masuk Sandbox Peserta
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => onQuickDemo('admin')}
+                      >
+                        Uji Panel Admin Studio
+                      </button>
+                    </>
+                  )}
+                </div>
               </div>
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                {isSupabaseConfigured ? (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => onOpenAuth('daftar')}
-                    >
-                      Daftar Akun Gratis
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline"
-                      onClick={() => onOpenAuth('masuk')}
-                    >
-                      Masuk Akun
-                    </button>
-                  </>
-                ) : (
-                  <>
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={() => onQuickDemo('student')}
-                    >
-                      Masuk Sandbox Peserta
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-outline"
-                      onClick={() => onQuickDemo('admin')}
-                    >
-                      Uji Panel Admin Studio
-                    </button>
-                  </>
-                )}
+
+              <div className="ed-free-callout-visual">
+                <img
+                  src="/banners/banner-landing-free.jpg"
+                  alt="Maskot robot Nexora mengajak mencoba tryout gratis"
+                  loading="lazy"
+                />
               </div>
             </div>
           </div>

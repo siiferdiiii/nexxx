@@ -585,51 +585,60 @@ export default function StudentWorkspace({
                 {/* Primary Decision Card: Resume Open Exam OR Start Next Recommended Tryout */}
                 {recommendedTryout && (
                   <section className="ws-hero-card">
-                    <div style={{ maxWidth: '620px' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
-                        {openAttempt ? (
-                          <span className="tag tag-amber">
-                            <Clock size={13} /> SESI UJIAN MASIH BERJALAN
+                    <div className="ws-hero-main">
+                      <div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                          {openAttempt ? (
+                            <span className="tag tag-amber">
+                              <Clock size={13} /> SESI UJIAN MASIH BERJALAN
+                            </span>
+                          ) : (
+                            <span className="tag tag-accent">REKOMENDASI LATIHAN BERIKUTNYA</span>
+                          )}
+                          <span className="tag tag-neutral mono">
+                            {categoryLabel(recommendedTryout.category)} · {recommendedTryout.duration_minutes} MENIT
                           </span>
-                        ) : (
-                          <span className="tag tag-accent">REKOMENDASI LATIHAN BERIKUTNYA</span>
-                        )}
-                        <span className="tag tag-neutral mono">
-                          {categoryLabel(recommendedTryout.category)} · {recommendedTryout.duration_minutes} MENIT
-                        </span>
+                        </div>
+
+                        <h2 className="ws-hero-title">
+                          {recommendedTryout.title}
+                        </h2>
+                        <p className="ws-hero-desc">
+                          {openAttempt
+                            ? 'Timer server masih berjalan untuk paket ini. Lanjutkan sekarang sebelum batas waktu berakhir.'
+                            : recommendedTryout.subtitle ||
+                              `${recommendedTryout.question_count} butir soal siap dikerjakan dengan pembahasan lengkap.`}
+                        </p>
                       </div>
 
-                      <h2 className="ws-hero-title">
-                        {recommendedTryout.title}
-                      </h2>
-                      <p className="ws-hero-desc">
-                        {openAttempt
-                          ? 'Timer server masih berjalan untuk paket ini. Lanjutkan sekarang sebelum batas waktu berakhir.'
-                          : recommendedTryout.subtitle ||
-                            `${recommendedTryout.question_count} butir soal siap dikerjakan dengan pembahasan lengkap.`}
-                      </p>
+                      <div className="ws-hero-actions">
+                        <button
+                          type="button"
+                          className="btn btn-accent btn-lg"
+                          onClick={() => handleLaunchTryout(recommendedTryout)}
+                        >
+                          <Play size={16} fill="currentColor" />
+                          {openAttempt
+                            ? 'Lanjutkan Ujian'
+                            : isUnlockedForStudent(recommendedTryout)
+                            ? 'Mulai Simulasi'
+                            : 'Beli / Buka Paket'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-lg"
+                          onClick={() => setTab('catalog')}
+                        >
+                          <span className="ws-hide-xs">Semua </span>Paket ({catalog.length})
+                        </button>
+                      </div>
                     </div>
 
-                    <div className="ws-hero-actions">
-                      <button
-                        type="button"
-                        className="btn btn-accent btn-lg"
-                        onClick={() => handleLaunchTryout(recommendedTryout)}
-                      >
-                        <Play size={16} fill="currentColor" />
-                        {openAttempt
-                          ? 'Lanjutkan Ujian'
-                          : isUnlockedForStudent(recommendedTryout)
-                          ? 'Mulai Simulasi'
-                          : 'Beli / Buka Paket'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-lg"
-                        onClick={() => setTab('catalog')}
-                      >
-                        <span className="ws-hide-xs">Semua </span>Paket ({catalog.length})
-                      </button>
+                    <div className="ws-hero-visual">
+                      <img
+                        src="/banners/banner-student-study.jpg"
+                        alt="Maskot robot Nexora mendampingi persiapan belajar"
+                      />
                     </div>
                   </section>
                 )}
@@ -1663,31 +1672,39 @@ export default function StudentWorkspace({
                     <>
                       {/* Hero Referral & Link Undangan */}
                       <section
-                        className="ws-panel ws-panel-strong"
-                        style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}
+                        className="ws-panel ws-panel-strong ws-ref-hero"
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
-                          <div>
-                            <span className="tag tag-accent mono" style={{ marginBottom: '6px' }}>
-                              AJAK TEMAN · BUKA BONUS PDF
-                            </span>
-                            <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
-                              Bagikan Link Undangan & Buka PDF Materi SKD CPNS
-                            </h2>
-                            <p style={{ marginTop: '4px', color: 'var(--ink-secondary)', fontSize: '13.5px', maxWidth: '66ch' }}>
-                              Teman yang mendaftar lewat link kamu otomatis tercatat tanpa mengisi kode manual. Begitu mereka <strong>menyelesaikan minimal 1 Tryout Gratis</strong>, akses PDF materi langsung terbuka otomatis!
-                            </p>
+                        <div className="ws-ref-hero-top">
+                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
+                            <div>
+                              <span className="tag tag-accent mono" style={{ marginBottom: '6px' }}>
+                                AJAK TEMAN · BUKA BONUS PDF
+                              </span>
+                              <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
+                                Bagikan Link Undangan & Buka PDF Materi SKD CPNS
+                              </h2>
+                              <p style={{ marginTop: '4px', color: 'var(--ink-secondary)', fontSize: '13.5px', maxWidth: '62ch' }}>
+                                Teman yang mendaftar lewat link kamu otomatis tercatat tanpa mengisi kode manual. Begitu mereka <strong>menyelesaikan minimal 1 Tryout Gratis</strong>, akses PDF materi langsung terbuka otomatis!
+                              </p>
+                            </div>
+
+                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                              <span className="tag tag-emerald mono">
+                                {qCount} Teman Aktif (Selesai Tryout)
+                              </span>
+                              {regCount > 0 && (
+                                <span className="tag tag-amber mono">
+                                  {regCount} Menunggu Tryout
+                                </span>
+                              )}
+                            </div>
                           </div>
 
-                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                            <span className="tag tag-emerald mono">
-                              {qCount} Teman Aktif (Selesai Tryout)
-                            </span>
-                            {regCount > 0 && (
-                              <span className="tag tag-amber mono">
-                                {regCount} Menunggu Tryout
-                              </span>
-                            )}
+                          <div className="ws-ref-hero-visual">
+                            <img
+                              src="/banners/banner-referral-gift.jpg"
+                              alt="Maskot robot Nexora membawa hadiah PDF materi belajar"
+                            />
                           </div>
                         </div>
 

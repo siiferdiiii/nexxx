@@ -162,6 +162,12 @@ export default function AuthView({
               Simpan seluruh riwayat skor, pantau grafik pemenuhan passing grade SKD CPNS, dan bedah
               pembahasan setiap subtes dalam satu ruang kerja bebas distraksi.
             </p>
+            <div className="auth-mascot-banner">
+              <img
+                src="/banners/banner-auth-welcome.jpg"
+                alt="Maskot robot Nexora menyambut peserta"
+              />
+            </div>
           </div>
 
           {!isRecoveryLock && demoActive && (
