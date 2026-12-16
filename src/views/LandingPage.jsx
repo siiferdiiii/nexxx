@@ -25,7 +25,11 @@ import {
   buildWaUrl,
   isSupabaseConfigured,
 } from '../lib/supabase.js';
-import { compareLandingPackages, fetchPublicLandingPackages } from '../lib/api.js';
+import {
+  compareLandingPackages,
+  fetchPublicLandingPackages,
+  resolveTryoutBanner,
+} from '../lib/api.js';
 import { DEFAULT_PAYMENT_PRODUCTS } from '../lib/demoSeed.js';
 import './LandingPage.css';
 
@@ -984,36 +988,42 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                   const featList = Array.isArray(prod.features) ? prod.features : [];
                   const pkgCategory = String(prod.tryouts?.category || prod.category || 'umum').toUpperCase();
                   const pkgDurationMin = prod.tryouts?.duration_minutes || 90;
+                  const pkgBanner = resolveTryoutBanner(prod);
 
                   return (
                     <article
                       key={prod.id || prod.product_code}
                       className={`ed-pkg-card js-pkg-card ${prod.is_featured ? 'is-featured' : ''}`}
                     >
-                      <div className="ed-pkg-banner">
-                        <div>
-                          <span className="mono" style={{ fontSize: '12px', color: 'var(--ink-muted)', fontWeight: 700 }}>
-                            {isFreePkg
-                              ? `PAKET GRATIS · ${pkgCategory} · ${pkgDurationMin} MENIT`
-                              : `KODE PAKET · ${prod.product_code} · ${prod.duration_days} HARI`}
-                          </span>
-                          <h3 style={{ fontSize: '19.5px', fontWeight: 800, marginTop: '4px' }}>
+                      <div
+                        className="nx-banner-head is-compact"
+                        style={{ backgroundImage: `url(${pkgBanner})` }}
+                      >
+                        <div className="nx-banner-content">
+                          <div className="nx-banner-badges">
+                            {isFreePkg ? (
+                              <span className="tag tag-emerald">Gratis</span>
+                            ) : (
+                              prod.is_featured && <span className="tag tag-accent">Utama</span>
+                            )}
+                            <span className="mono nx-banner-kicker">
+                              {isFreePkg
+                                ? `${pkgCategory} · ${pkgDurationMin} MNT`
+                                : `${prod.product_code} · ${prod.duration_days} HARI`}
+                            </span>
+                          </div>
+                          <h3 className="nx-banner-title" style={{ fontSize: '18px' }}>
                             {prod.display_name}
                           </h3>
-                          {prod.subtitle && (
-                            <p style={{ fontSize: '13px', color: 'var(--ink-secondary)', marginTop: '4px' }}>
-                              {prod.subtitle}
-                            </p>
-                          )}
                         </div>
-                        {isFreePkg ? (
-                          <span className="tag tag-emerald">Gratis</span>
-                        ) : (
-                          prod.is_featured && <span className="tag tag-accent">Utama</span>
-                        )}
                       </div>
 
                       <div className="ed-pkg-body">
+                        {prod.subtitle && (
+                          <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)', marginBottom: '2px' }}>
+                            {prod.subtitle}
+                          </p>
+                        )}
                         <div className="ed-pkg-price">
                           {isFreePkg ? (
                             <>
@@ -1078,18 +1088,24 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
             )}
 
             <div className="ed-free-callout">
-              <div className="ed-free-callout-body">
-                <div>
-                  <span className="tag tag-emerald mono" style={{ marginBottom: '8px' }}>
+              <div
+                className="nx-banner-head"
+                style={{ backgroundImage: 'url(/banners/banner-landing-free.jpg)' }}
+              >
+                <div className="nx-banner-content">
+                  <span className="tag tag-emerald mono">
                     COBA GRATIS TANPA VOUCHER
                   </span>
-                  <h3 style={{ fontSize: '20px', fontWeight: 800, lineHeight: 1.25 }}>
-                    Ingin menguji kualitas soal dan antarmuka CAT lebih dulu?
+                  <h3 className="nx-banner-title" style={{ fontSize: 'clamp(18px, 2.2vw, 22px)' }}>
+                    Ingin menguji kualitas soal & antarmuka CAT lebih dulu?
                   </h3>
-                  <p style={{ color: 'var(--ink-secondary)', fontSize: '14.5px', marginTop: '6px' }}>
-                    Paket diagnostik SKD CPNS & UTBK-SNBT dapat langsung dikerjakan gratis begitu kamu masuk.
-                  </p>
                 </div>
+              </div>
+
+              <div className="ed-free-callout-foot">
+                <p style={{ color: 'var(--ink-secondary)', fontSize: '14.5px', maxWidth: '58ch' }}>
+                  Paket diagnostik SKD CPNS & UTBK-SNBT dapat langsung dikerjakan gratis begitu kamu masuk.
+                </p>
                 <div className="ed-free-callout-actions">
                   {isSupabaseConfigured ? (
                     <>
@@ -1127,14 +1143,6 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                     </>
                   )}
                 </div>
-              </div>
-
-              <div className="ed-free-callout-visual">
-                <img
-                  src="/banners/banner-landing-free.jpg"
-                  alt="Maskot robot Nexora mengajak mencoba tryout gratis"
-                  loading="lazy"
-                />
               </div>
             </div>
           </div>

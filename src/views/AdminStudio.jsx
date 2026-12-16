@@ -24,6 +24,7 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Image as ImageIcon,
 } from 'lucide-react';
 import AdminLynkTab from './AdminLynkTab.jsx';
 import AdminReferralTab from './AdminReferralTab.jsx';
@@ -33,7 +34,10 @@ import { useFeedback } from '../components/FeedbackContext.jsx';
 import {
   adminFetchTryouts,
   adminSaveTryout,
+  adminUploadTryoutBanner,
   adminDeleteTryout,
+  BANNER_TEMPLATES,
+  resolveTryoutBanner,
   adminFetchQuestions,
   adminSaveQuestion,
   adminBulkInsertQuestions,
@@ -92,6 +96,7 @@ const EMPTY_TRYOUT = {
   duration_minutes: 100,
   is_free: false,
   is_published: false,
+  banner_url: '',
 };
 
 const EMPTY_QUESTION = {
@@ -153,6 +158,7 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
   const [loadingTryouts, setLoadingTryouts] = useState(true);
   const [editingTryout, setEditingTryout] = useState(null);
   const [savingTryout, setSavingTryout] = useState(false);
+  const [uploadingBanner, setUploadingBanner] = useState(false);
 
   const [activeBank, setActiveBank] = useState(null);
   const [bankQuestions, setBankQuestions] = useState([]);
@@ -248,6 +254,22 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
     }, 220);
     return () => clearTimeout(timer);
   }, [tab, studentQuery, notify]);
+
+  const handleUploadBannerFile = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingBanner(true);
+    try {
+      const url = await adminUploadTryoutBanner(file);
+      setEditingTryout((prev) => (prev ? { ...prev, banner_url: url } : prev));
+      notify.success('Gambar banner berhasil diunggah!');
+    } catch (err) {
+      notify.error(err.message || 'Gagal mengunggah gambar banner.');
+    } finally {
+      setUploadingBanner(false);
+    }
+  };
 
   const handleSaveTryout = async (e) => {
     e.preventDefault();
@@ -878,6 +900,69 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
                             }
                             required
                           />
+                        </div>
+                      </div>
+
+                      {/* Pemilih Template Banner & Upload Custom */}
+                      <div className="field" style={{ gap: '10px' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <label className="field-label" style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                            <ImageIcon size={15} /> Banner Kartu Paket (Template / Upload Sendiri)
+                          </label>
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <label className="btn btn-outline btn-sm" style={{ cursor: uploadingBanner ? 'wait' : 'pointer' }}>
+                              <Upload size={14} /> {uploadingBanner ? 'Mengunggah...' : 'Upload Foto Sendiri'}
+                              <input
+                                type="file"
+                                accept="image/jpeg,image/png,image/webp"
+                                disabled={uploadingBanner}
+                                onChange={handleUploadBannerFile}
+                                style={{ display: 'none' }}
+                              />
+                            </label>
+                            {editingTryout.banner_url && (
+                              <button
+                                type="button"
+                                className="btn btn-subtle btn-sm"
+                                onClick={() => setEditingTryout({ ...editingTryout, banner_url: '' })}
+                              >
+                                Reset Otomatis
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Pratinjau Langsung Banner Full-Bleed */}
+                        <div
+                          className="adm-banner-preview"
+                          style={{
+                            backgroundImage: `url(${resolveTryoutBanner(editingTryout)})`,
+                          }}
+                        >
+                          <div className="adm-banner-preview-overlay">
+                            <span className="tag tag-cobalt mono">
+                              {categoryLabel(editingTryout.category)} · {editingTryout.duration_minutes || 100} MENIT
+                            </span>
+                            <strong>{editingTryout.title?.trim() || 'Pratinjau Judul Paket Tryout'}</strong>
+                          </div>
+                        </div>
+
+                        {/* Pilihan Template Bawaan */}
+                        <div className="adm-banner-tpl-grid">
+                          {BANNER_TEMPLATES.map((tpl) => {
+                            const selected = (editingTryout.banner_url || '') === tpl.url;
+                            return (
+                              <button
+                                key={tpl.id}
+                                type="button"
+                                onClick={() => setEditingTryout({ ...editingTryout, banner_url: tpl.url })}
+                                className={`adm-banner-tpl-btn ${selected ? 'is-selected' : ''}`}
+                              >
+                                <img src={tpl.url} alt={tpl.label} />
+                                <span>{tpl.label}</span>
+                              </button>
+                            );
+                          })}
                         </div>
                       </div>
 

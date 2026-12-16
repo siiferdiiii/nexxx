@@ -48,6 +48,7 @@ import {
   quickDemoLogin,
   resetDemoDatabase,
   claimPendingOrders,
+  resolveTryoutBanner,
 } from '../lib/api.js';
 import { exportLeaderboardToExcel } from '../lib/excel.js';
 import { ADMIN_WA_DISPLAY, buildWaUrl } from '../lib/supabase.js';
@@ -585,31 +586,38 @@ export default function StudentWorkspace({
                 {/* Primary Decision Card: Resume Open Exam OR Start Next Recommended Tryout */}
                 {recommendedTryout && (
                   <section className="ws-hero-card">
-                    <div className="ws-hero-main">
-                      <div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '8px', flexWrap: 'wrap' }}>
+                    <div
+                      className="nx-banner-head"
+                      style={{
+                        backgroundImage: `url(${resolveTryoutBanner(recommendedTryout)})`,
+                      }}
+                    >
+                      <div className="nx-banner-content">
+                        <div className="nx-banner-badges">
                           {openAttempt ? (
                             <span className="tag tag-amber">
-                              <Clock size={13} /> SESI UJIAN MASIH BERJALAN
+                              <Clock size={12} /> SESI BERJALAN
                             </span>
                           ) : (
-                            <span className="tag tag-accent">REKOMENDASI LATIHAN BERIKUTNYA</span>
+                            <span className="tag tag-accent">REKOMENDASI</span>
                           )}
                           <span className="tag tag-neutral mono">
-                            {categoryLabel(recommendedTryout.category)} · {recommendedTryout.duration_minutes} MENIT
+                            {categoryLabel(recommendedTryout.category)} · {recommendedTryout.duration_minutes} MNT
                           </span>
                         </div>
-
-                        <h2 className="ws-hero-title">
+                        <h2 className="nx-banner-title ws-hero-title">
                           {recommendedTryout.title}
                         </h2>
-                        <p className="ws-hero-desc">
-                          {openAttempt
-                            ? 'Timer server masih berjalan untuk paket ini. Lanjutkan sekarang sebelum batas waktu berakhir.'
-                            : recommendedTryout.subtitle ||
-                              `${recommendedTryout.question_count} butir soal siap dikerjakan dengan pembahasan lengkap.`}
-                        </p>
                       </div>
+                    </div>
+
+                    <div className="ws-hero-body">
+                      <p className="ws-hero-desc">
+                        {openAttempt
+                          ? 'Timer server masih berjalan untuk paket ini. Lanjutkan sekarang sebelum batas waktu berakhir.'
+                          : recommendedTryout.subtitle ||
+                            `${recommendedTryout.question_count} butir soal siap dikerjakan dengan pembahasan lengkap.`}
+                      </p>
 
                       <div className="ws-hero-actions">
                         <button
@@ -632,13 +640,6 @@ export default function StudentWorkspace({
                           <span className="ws-hide-xs">Semua </span>Paket ({catalog.length})
                         </button>
                       </div>
-                    </div>
-
-                    <div className="ws-hero-visual">
-                      <img
-                        src="/banners/banner-student-study.jpg"
-                        alt="Maskot robot Nexora mendampingi persiapan belajar"
-                      />
                     </div>
                   </section>
                 )}
@@ -890,45 +891,49 @@ export default function StudentWorkspace({
 
                       return (
                         <article key={t.id} className="ws-tryout-card">
-                          <div className="ws-tryout-meta">
-                            <span className="tag tag-cobalt mono">{categoryLabel(t.category)}</span>
-                            <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                              <span
-                                className={`tag ${
-                                  t.difficulty === 'Sulit'
-                                    ? 'tag-crimson'
-                                    : t.difficulty === 'Mudah'
-                                    ? 'tag-emerald'
-                                    : 'tag-amber'
-                                }`}
-                              >
-                                {t.difficulty}
-                              </span>
-                              {t.is_free ? (
-                                <span className="tag tag-emerald">Gratis</span>
-                              ) : unlockedReal ? (
-                                <span className="tag tag-emerald">Aktif</span>
-                              ) : (
-                                <span className="tag tag-amber">
-                                  <Lock size={11} />{' '}
-                                  {linkedProd
-                                    ? `Rp ${Number(linkedProd.price_idr || 0).toLocaleString('id-ID')}`
-                                    : 'Berbayar'}
+                          <div
+                            className="nx-banner-head is-compact"
+                            style={{ backgroundImage: `url(${resolveTryoutBanner(t)})` }}
+                          >
+                            <div className="nx-banner-content">
+                              <div className="nx-banner-badges">
+                                <span className="tag tag-cobalt mono">{categoryLabel(t.category)}</span>
+                                <span
+                                  className={`tag ${
+                                    t.difficulty === 'Sulit'
+                                      ? 'tag-crimson'
+                                      : t.difficulty === 'Mudah'
+                                      ? 'tag-emerald'
+                                      : 'tag-amber'
+                                  }`}
+                                >
+                                  {t.difficulty}
                                 </span>
-                              )}
+                                {t.is_free ? (
+                                  <span className="tag tag-emerald">Gratis</span>
+                                ) : unlockedReal ? (
+                                  <span className="tag tag-emerald">Aktif</span>
+                                ) : (
+                                  <span className="tag tag-amber">
+                                    <Lock size={11} />{' '}
+                                    {linkedProd
+                                      ? `Rp ${Number(linkedProd.price_idr || 0).toLocaleString('id-ID')}`
+                                      : 'Berbayar'}
+                                  </span>
+                                )}
+                              </div>
+                              <h3 className="nx-banner-title" style={{ fontSize: '17px' }}>
+                                {t.title}
+                              </h3>
                             </div>
                           </div>
 
-                          <div>
-                            <h3 style={{ fontSize: '18px', fontWeight: 800, lineHeight: 1.3 }}>
-                              {t.title}
-                            </h3>
+                          <div className="ws-tryout-body">
                             {t.subtitle && (
-                              <p style={{ marginTop: '6px', fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
+                              <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
                                 {t.subtitle}
                               </p>
                             )}
-                          </div>
 
                           <div className="ws-tryout-specs">
                             <span className="mono">{t.question_count} Soal</span>
@@ -1008,6 +1013,7 @@ export default function StudentWorkspace({
                                 )}
                               </button>
                             </div>
+                          </div>
                           </div>
                         </article>
                       );
@@ -1671,42 +1677,36 @@ export default function StudentWorkspace({
                   return (
                     <>
                       {/* Hero Referral & Link Undangan */}
-                      <section
-                        className="ws-panel ws-panel-strong ws-ref-hero"
-                      >
-                        <div className="ws-ref-hero-top">
-                          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', flex: 1 }}>
-                            <div>
-                              <span className="tag tag-accent mono" style={{ marginBottom: '6px' }}>
-                                AJAK TEMAN · BUKA BONUS PDF
-                              </span>
-                              <h2 style={{ fontSize: '20px', fontWeight: 800 }}>
-                                Bagikan Link Undangan & Buka PDF Materi SKD CPNS
-                              </h2>
-                              <p style={{ marginTop: '4px', color: 'var(--ink-secondary)', fontSize: '13.5px', maxWidth: '62ch' }}>
-                                Teman yang mendaftar lewat link kamu otomatis tercatat tanpa mengisi kode manual. Begitu mereka <strong>menyelesaikan minimal 1 Tryout Gratis</strong>, akses PDF materi langsung terbuka otomatis!
-                              </p>
-                            </div>
-
-                            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                              <span className="tag tag-emerald mono">
-                                {qCount} Teman Aktif (Selesai Tryout)
-                              </span>
-                              {regCount > 0 && (
-                                <span className="tag tag-amber mono">
-                                  {regCount} Menunggu Tryout
-                                </span>
-                              )}
-                            </div>
-                          </div>
-
-                          <div className="ws-ref-hero-visual">
-                            <img
-                              src="/banners/banner-referral-gift.jpg"
-                              alt="Maskot robot Nexora membawa hadiah PDF materi belajar"
-                            />
+                      <section className="ws-panel ws-panel-strong ws-ref-hero">
+                        <div
+                          className="nx-banner-head"
+                          style={{ backgroundImage: 'url(/banners/banner-referral-gift.jpg)' }}
+                        >
+                          <div className="nx-banner-content">
+                            <span className="tag tag-accent mono">
+                              AJAK TEMAN · BONUS PDF
+                            </span>
+                            <h2 className="nx-banner-title" style={{ fontSize: 'clamp(17.5px, 2.2vw, 21px)' }}>
+                              Bagikan Link & Buka PDF Materi SKD CPNS
+                            </h2>
                           </div>
                         </div>
+
+                        <div className="ws-ref-hero-body">
+                          <p style={{ color: 'var(--ink-secondary)', fontSize: '13.5px', maxWidth: '66ch' }}>
+                            Teman yang mendaftar lewat link kamu otomatis tercatat tanpa mengisi kode manual. Begitu mereka <strong>menyelesaikan minimal 1 Tryout Gratis</strong>, akses PDF materi langsung terbuka otomatis!
+                          </p>
+
+                          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                            <span className="tag tag-emerald mono">
+                              {qCount} Teman Aktif (Selesai Tryout)
+                            </span>
+                            {regCount > 0 && (
+                              <span className="tag tag-amber mono">
+                                {regCount} Menunggu Tryout
+                              </span>
+                            )}
+                          </div>
 
                         <div
                           style={{
@@ -1748,6 +1748,7 @@ export default function StudentWorkspace({
                           >
                             <Share2 size={13} /> Bagikan ke WA
                           </a>
+                        </div>
                         </div>
                       </section>
 

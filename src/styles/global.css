@@ -410,6 +410,87 @@ select:disabled {
   }
 }
 
+/* Shared Full-Bleed Mascot & Tryout Banner Header */
+.nx-banner-head {
+  position: relative;
+  overflow: hidden;
+  background-color: #F6F4EF;
+  background-size: cover;
+  background-position: right center;
+  border-bottom: 1px solid var(--line);
+  padding: 20px 22px;
+  min-height: 136px;
+  display: flex;
+  align-items: center;
+}
+
+.nx-banner-head.is-compact {
+  padding: 15px 18px;
+  min-height: 112px;
+}
+
+.nx-banner-head::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(246, 244, 239, 0.96) 0%,
+    rgba(246, 244, 239, 0.88) 48%,
+    rgba(246, 244, 239, 0.24) 70%,
+    rgba(246, 244, 239, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.nx-banner-content {
+  position: relative;
+  z-index: 1;
+  max-width: 65%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.nx-banner-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nx-banner-title {
+  color: #121316;
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+}
+
+.nx-banner-kicker {
+  color: #454852;
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+@media (max-width: 600px) {
+  .nx-banner-head {
+    padding: 15px 15px;
+    min-height: 120px;
+    background-position: 92% center;
+  }
+
+  .nx-banner-head.is-compact {
+    padding: 13px 14px;
+    min-height: 104px;
+  }
+
+  .nx-banner-content {
+    max-width: 64%;
+    gap: 5px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

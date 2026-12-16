@@ -11,6 +11,95 @@
   display: none;
 }
 
+/* Tryout Banner Template Picker & Live Preview */
+.adm-banner-preview {
+  position: relative;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  border: 1.5px solid var(--line-strong);
+  min-height: 122px;
+  background-color: #F6F4EF;
+  background-size: cover;
+  background-position: right center;
+  display: flex;
+  align-items: center;
+}
+
+.adm-banner-preview::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    rgba(246, 244, 239, 0.96) 0%,
+    rgba(246, 244, 239, 0.88) 46%,
+    rgba(246, 244, 239, 0.14) 72%,
+    rgba(246, 244, 239, 0) 100%
+  );
+}
+
+.adm-banner-preview-overlay {
+  position: relative;
+  z-index: 1;
+  padding: 14px 18px;
+  max-width: 64%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.adm-banner-preview-overlay strong {
+  font-size: 16px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: #121316;
+}
+
+.adm-banner-tpl-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.adm-banner-tpl-btn {
+  padding: 4px;
+  border-radius: var(--radius-sm);
+  border: 1.5px solid var(--line);
+  background: var(--bg-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+  text-align: left;
+}
+
+.adm-banner-tpl-btn:hover {
+  border-color: var(--ink-primary);
+}
+
+.adm-banner-tpl-btn.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.adm-banner-tpl-btn img {
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  object-position: right center;
+  border-radius: 5px;
+  display: block;
+}
+
+.adm-banner-tpl-btn span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ink-secondary);
+  padding: 0 4px 2px;
+}
+
 .adm-page-head {
   display: flex;
   justify-content: space-between;
@@ -116,6 +205,15 @@
 
   .adm-page-head .btn {
     width: 100%;
+  }
+
+  .adm-banner-tpl-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .adm-banner-preview-overlay {
+    max-width: 68%;
+    padding: 12px 14px;
   }
 
   .adm-q-meta-grid {

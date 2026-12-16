@@ -162,11 +162,19 @@ export default function AuthView({
               Simpan seluruh riwayat skor, pantau grafik pemenuhan passing grade SKD CPNS, dan bedah
               pembahasan setiap subtes dalam satu ruang kerja bebas distraksi.
             </p>
-            <div className="auth-mascot-banner">
-              <img
-                src="/banners/banner-auth-welcome.jpg"
-                alt="Maskot robot Nexora menyambut peserta"
-              />
+            <div
+              className="nx-banner-head auth-mascot-banner"
+              style={{ backgroundImage: 'url(/banners/banner-auth-welcome.jpg)' }}
+            >
+              <div className="nx-banner-content">
+                <span className="tag tag-emerald mono">CAT BKN · GRATIS</span>
+                <strong className="nx-banner-title" style={{ fontSize: '16.5px' }}>
+                  Siap uji skor & passing grade hari ini?
+                </strong>
+                <span className="nx-banner-kicker">
+                  Progres & riwayat otomatis tersimpan.
+                </span>
+              </div>
             </div>
           </div>
 

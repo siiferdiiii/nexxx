@@ -53,20 +53,10 @@
 .auth-mascot-banner {
   margin-top: 22px;
   border-radius: var(--radius-lg);
-  overflow: hidden;
-  border: 1.5px solid var(--line);
-  background: #F6F4EF;
+  border: 1.5px solid var(--line-strong);
   box-shadow: var(--shadow-sm);
-  aspect-ratio: 16 / 9;
-  max-width: 440px;
-}
-
-.auth-mascot-banner img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: 74% center;
-  display: block;
+  max-width: 460px;
+  min-height: 152px;
 }
 
 .auth-pw-wrap {

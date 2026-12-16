@@ -903,13 +903,47 @@ export async function adminFetchTryouts() {
   }));
 }
 
+export const BANNER_TEMPLATES = [
+  {
+    id: 'study',
+    label: 'Fokus Belajar & Piala',
+    url: '/banners/banner-student-study.jpg',
+  },
+  {
+    id: 'free',
+    label: 'Coba Gratis & Checklist',
+    url: '/banners/banner-landing-free.jpg',
+  },
+  {
+    id: 'gift',
+    label: 'Hadiah & Bonus PDF',
+    url: '/banners/banner-referral-gift.jpg',
+  },
+  {
+    id: 'welcome',
+    label: 'Sapaan & Kelulusan',
+    url: '/banners/banner-auth-welcome.jpg',
+  },
+];
+
+export function resolveTryoutBanner(item) {
+  const explicit = String(item?.banner_url || item?.tryouts?.banner_url || '').trim();
+  if (explicit) return explicit;
+  const isFree = Boolean(item?.is_free || item?.tryouts?.is_free || Number(item?.price_idr) === 0);
+  if (isFree) return '/banners/banner-landing-free.jpg';
+  const cat = String(item?.category || item?.tryouts?.category || '').toLowerCase();
+  if (cat === 'utbk') return '/banners/banner-auth-welcome.jpg';
+  return '/banners/banner-student-study.jpg';
+}
+
 export async function adminSaveTryout(payload) {
+  const bannerUrl = String(payload.banner_url || '').trim();
   if (isDemoModeActive()) {
     const store = readDemoStore();
     if (payload.id) {
       const idx = store.tryouts.findIndex((t) => t.id === payload.id);
       if (idx < 0) throw new Error('Tryout tidak ditemukan.');
-      store.tryouts[idx] = { ...store.tryouts[idx], ...payload };
+      store.tryouts[idx] = { ...store.tryouts[idx], ...payload, banner_url: bannerUrl };
       writeDemoStore(store);
       return store.tryouts[idx];
     }
@@ -923,6 +957,7 @@ export async function adminSaveTryout(payload) {
       duration_minutes: Number(payload.duration_minutes) || 60,
       is_free: Boolean(payload.is_free),
       is_published: Boolean(payload.is_published),
+      banner_url: bannerUrl,
       created_at: new Date().toISOString(),
     };
     store.tryouts.unshift(created);
@@ -930,7 +965,7 @@ export async function adminSaveTryout(payload) {
     return created;
   }
 
-  const clean = {
+  const baseClean = {
     title: payload.title.trim(),
     subtitle: (payload.subtitle || '').trim(),
     category: payload.category,
@@ -940,25 +975,63 @@ export async function adminSaveTryout(payload) {
     is_free: Boolean(payload.is_free),
     is_published: Boolean(payload.is_published),
   };
+  const cleanWithBanner = { ...baseClean, banner_url: bannerUrl };
 
-  if (payload.id) {
-    const { data, error } = await supabase
-      .from('tryouts')
-      .update(clean)
-      .eq('id', payload.id)
-      .select('*')
-      .single();
-    if (error) throw new Error(error.message);
-    return data;
+  const execWrite = async (row) => {
+    if (payload.id) {
+      return supabase.from('tryouts').update(row).eq('id', payload.id).select('*').single();
+    }
+    return supabase.from('tryouts').insert(row).select('*').single();
+  };
+
+  let { data, error } = await execWrite(cleanWithBanner);
+  if (error && /banner_url|column/i.test(error.message)) {
+    if (bannerUrl) {
+      throw new Error(
+        'Kolom banner_url belum aktif di Supabase. Jalankan file 007_tryout_banners.sql di Supabase SQL Editor terlebih dahulu.'
+      );
+    }
+    ({ data, error } = await execWrite(baseClean));
   }
-
-  const { data, error } = await supabase
-    .from('tryouts')
-    .insert(clean)
-    .select('*')
-    .single();
   if (error) throw new Error(error.message);
   return data;
+}
+
+export async function adminUploadTryoutBanner(file) {
+  if (!file) throw new Error('Pilih file gambar banner terlebih dahulu.');
+  if (!/^image\/(jpeg|png|webp)$/i.test(file.type || '')) {
+    throw new Error('Format gambar harus JPG, PNG, atau WebP.');
+  }
+  if (file.size > 5 * 1024 * 1024) {
+    throw new Error('Ukuran gambar banner maksimal 5 MB.');
+  }
+
+  if (isDemoModeActive()) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result || ''));
+      reader.onerror = () => reject(new Error('Gagal membaca file gambar lokal.'));
+      reader.readAsDataURL(file);
+    });
+  }
+
+  const safeName = String(file.name || 'banner.jpg')
+    .replace(/[^a-zA-Z0-9._-]/g, '-')
+    .toLowerCase();
+  const path = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}-${safeName}`;
+  const { error } = await supabase.storage
+    .from('tryout-banners')
+    .upload(path, file, { contentType: file.type, upsert: false });
+  if (error) {
+    if (/bucket|not found/i.test(error.message)) {
+      throw new Error(
+        'Bucket tryout-banners belum aktif. Jalankan file 007_tryout_banners.sql di Supabase SQL Editor terlebih dahulu.'
+      );
+    }
+    throw new Error(`Gagal mengunggah gambar banner: ${error.message}`);
+  }
+  const { data } = supabase.storage.from('tryout-banners').getPublicUrl(path);
+  return data?.publicUrl || '';
 }
 
 export async function adminDeleteTryout(tryoutId) {
@@ -1322,20 +1395,24 @@ export async function fetchPaymentProducts({ includeInactive = false } = {}) {
         );
   }
 
-  let query = supabase
-    .from('payment_products')
-    .select(
-      '*, tryouts(id, title, subtitle, category, scoring_mode, difficulty, duration_minutes, is_free, is_published)'
-    )
-    .not('tryout_id', 'is', null)
-    .order('sort_order', { ascending: true })
-    .order('product_code', { ascending: true });
+  const runProductQuery = (withBanner) => {
+    const cols = withBanner
+      ? '*, tryouts(id, title, subtitle, category, scoring_mode, difficulty, duration_minutes, is_free, is_published, banner_url)'
+      : '*, tryouts(id, title, subtitle, category, scoring_mode, difficulty, duration_minutes, is_free, is_published)';
+    let q = supabase
+      .from('payment_products')
+      .select(cols)
+      .not('tryout_id', 'is', null)
+      .order('sort_order', { ascending: true })
+      .order('product_code', { ascending: true });
+    if (!includeInactive) q = q.eq('is_active', true);
+    return q;
+  };
 
-  if (!includeInactive) {
-    query = query.eq('is_active', true);
+  let { data, error } = await runProductQuery(true);
+  if (error && /banner_url/i.test(error.message)) {
+    ({ data, error } = await runProductQuery(false));
   }
-
-  const { data, error } = await query;
   if (error) {
     if (/payment_products|tryout_id|relationship|does not exist|schema cache/i.test(error.message)) {
       return [];
@@ -1388,6 +1465,7 @@ function mapFreeTryoutToPackage(tryout, questionCount = null) {
     is_free: true,
     is_featured: false,
     checkout_url: '',
+    banner_url: tryout.banner_url || '',
     features: buildFreeTryoutFeatures(tryout, questionCount),
     sort_order: -100,
     created_at: tryout.created_at || null,
@@ -1429,14 +1507,27 @@ export async function fetchPublicLandingPackages() {
     return [...freePackages, ...paidPackages].sort(compareLandingPackages);
   }
 
-  const [paidResult, freeResult] = await Promise.allSettled([
-    fetchPaymentProducts(),
-    supabase
+  const fetchFreeTryouts = async () => {
+    let res = await supabase
       .from('tryouts')
-      .select('id, title, subtitle, category, scoring_mode, difficulty, duration_minutes, is_free, is_published, created_at')
+      .select('id, title, subtitle, category, scoring_mode, difficulty, duration_minutes, is_free, is_published, banner_url, created_at')
       .eq('is_published', true)
       .eq('is_free', true)
-      .order('created_at', { ascending: false }),
+      .order('created_at', { ascending: false });
+    if (res.error && /banner_url/i.test(res.error.message)) {
+      res = await supabase
+        .from('tryouts')
+        .select('id, title, subtitle, category, scoring_mode, difficulty, duration_minutes, is_free, is_published, created_at')
+        .eq('is_published', true)
+        .eq('is_free', true)
+        .order('created_at', { ascending: false });
+    }
+    return res;
+  };
+
+  const [paidResult, freeResult] = await Promise.allSettled([
+    fetchPaymentProducts(),
+    fetchFreeTryouts(),
   ]);
 
   const paidPackages =
