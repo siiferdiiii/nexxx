@@ -980,7 +980,8 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
             ) : (
               <div className="ed-packages-grid">
                 {filteredPackages.map((prod) => {
-                  const isFreePkg = Boolean(prod.is_free || Number(prod.price_idr || 0) <= 0);
+                  const isComingSoon = Boolean(prod.is_coming_soon);
+                  const isFreePkg = !isComingSoon && Boolean(prod.is_free || Number(prod.price_idr || 0) <= 0);
                   const hasLynkUrl = Boolean((prod.checkout_url || '').trim());
                   const waOrderUrl = buildWaUrl(
                     `Halo Admin Nexora, saya ingin membeli paket "${prod.display_name}" (${prod.duration_days} hari, ${rupiah(prod.price_idr)}).`
@@ -993,7 +994,9 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                   return (
                     <article
                       key={prod.id || prod.product_code}
-                      className={`ed-pkg-card js-pkg-card ${prod.is_featured ? 'is-featured' : ''}`}
+                      className={`ed-pkg-card js-pkg-card ${prod.is_featured ? 'is-featured' : ''} ${
+                        isComingSoon ? 'is-coming-soon' : ''
+                      }`}
                     >
                       <div
                         className="nx-banner-head is-compact"
@@ -1001,13 +1004,19 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                       >
                         <div className="nx-banner-content">
                           <div className="nx-banner-badges">
-                            {isFreePkg ? (
+                            {isComingSoon ? (
+                              <span className="tag tag-neutral">
+                                <Clock size={11} /> Segera Hadir
+                              </span>
+                            ) : isFreePkg ? (
                               <span className="tag tag-emerald">Gratis</span>
                             ) : (
                               prod.is_featured && <span className="tag tag-accent">Utama</span>
                             )}
                             <span className="mono nx-banner-kicker">
-                              {isFreePkg
+                              {isComingSoon
+                                ? `${pkgCategory} · ${pkgDurationMin} MNT`
+                                : isFreePkg
                                 ? `${pkgCategory} · ${pkgDurationMin} MNT`
                                 : `${prod.product_code} · ${prod.duration_days} HARI`}
                             </span>
@@ -1025,7 +1034,16 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                           </p>
                         )}
                         <div className="ed-pkg-price">
-                          {isFreePkg ? (
+                          {isComingSoon ? (
+                            <>
+                              <strong style={{ color: 'var(--ink-secondary)', fontSize: '21px' }}>
+                                Segera Hadir
+                              </strong>
+                              <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink-muted)' }}>
+                                Dalam penyusunan soal
+                              </span>
+                            </>
+                          ) : isFreePkg ? (
                             <>
                               <strong style={{ color: 'var(--emerald)' }}>Gratis</strong>
                               <span style={{ fontSize: '13px', fontWeight: 600, color: 'var(--ink-muted)' }}>
@@ -1049,7 +1067,16 @@ export default function LandingPage({ onOpenAuth, onQuickDemo }) {
                           ))}
                         </ul>
 
-                        {isFreePkg ? (
+                        {isComingSoon ? (
+                          <button
+                            type="button"
+                            disabled
+                            className="btn btn-subtle"
+                            style={{ width: '100%', marginTop: '8px' }}
+                          >
+                            <Clock size={15} /> Segera Hadir
+                          </button>
+                        ) : isFreePkg ? (
                           <button
                             type="button"
                             onClick={() =>

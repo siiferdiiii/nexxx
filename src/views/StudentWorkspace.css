@@ -746,6 +746,14 @@
   flex: 1;
 }
 
+.ws-tryout-card.is-coming-soon {
+  border-style: dashed;
+}
+
+.ws-tryout-card.is-coming-soon .nx-banner-head {
+  filter: saturate(0.8);
+}
+
 .ws-tryout-card:hover {
   border-color: var(--line-strong);
   transform: translateY(-2px);

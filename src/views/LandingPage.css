@@ -564,6 +564,14 @@
   border-width: 2px;
 }
 
+.ed-pkg-card.is-coming-soon {
+  border-style: dashed;
+}
+
+.ed-pkg-card.is-coming-soon .nx-banner-head {
+  filter: saturate(0.8);
+}
+
 .ed-pkg-banner {
   padding: 20px 22px;
   background: var(--bg-subtle);

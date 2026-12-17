@@ -406,10 +406,85 @@ function isTryoutUnlockedDemo(store, userId, tryout, { allowStaffBypass = false 
   );
 }
 
+const COMING_SOON_TRYOUTS = [
+  {
+    id: 'coming-soon-utbk',
+    title: 'Tryout UTBK-SNBT — Penalaran, Kuantitatif & Literasi',
+    subtitle:
+      'Latihan lengkap TPS (Penalaran Umum, PPU, PBM, PK) serta Literasi Bahasa & Penalaran Matematika berstandar SNBT.',
+    category: 'utbk',
+    scoring_mode: 'irt',
+    difficulty: 'Sulit',
+    duration_minutes: 195,
+    is_free: false,
+    is_published: true,
+    is_coming_soon: true,
+    banner_url: '/banners/banner-auth-welcome.jpg',
+    question_count: 155,
+    features: [
+      'Penalaran Umum, Pengetahuan Kuantitatif & Penalaran Matematika',
+      'Literasi Bahasa Indonesia & Bahasa Inggris berstandar SNBT',
+      'Skoring terstandar skala 0–1000 & evaluasi tiap subtes',
+    ],
+  },
+  {
+    id: 'coming-soon-kedinasan',
+    title: 'Simulasi SKD Sekolah Kedinasan (PKN STAN · STIS · IPDN)',
+    subtitle:
+      'Simulasi CAT BKN khusus pejuang Sekolah Kedinasan dengan fokus ketahanan TIU numerik dan TKP pelayanan publik.',
+    category: 'kedinasan',
+    scoring_mode: 'skd',
+    difficulty: 'Sedang',
+    duration_minutes: 100,
+    is_free: false,
+    is_published: true,
+    is_coming_soon: true,
+    banner_url: '/banners/banner-student-study.jpg',
+    question_count: 110,
+    features: [
+      '110 butir soal TWK, TIU & TKP berstandar CAT BKN',
+      'Kalibrasi ambang batas resmi Sekolah Kedinasan',
+      'Pembahasan lengkap & papan peringkat nasional',
+    ],
+  },
+  {
+    id: 'coming-soon-sekolah',
+    title: 'Tryout Ujian Mandiri PTN & Asesmen Akademik',
+    subtitle:
+      'Latihan seleksi masuk jalur Mandiri PTN (SIMAK, UTUL, SM) dan asesmen kemampuan akademik terpadu.',
+    category: 'sekolah',
+    scoring_mode: 'standard',
+    difficulty: 'Sedang',
+    duration_minutes: 120,
+    is_free: false,
+    is_published: true,
+    is_coming_soon: true,
+    banner_url: '/banners/banner-landing-free.jpg',
+    question_count: 90,
+    features: [
+      'Paket Tes Potensi Akademik & Kemampuan Dasar',
+      'Timer server otomatis & pembahasan lengkap per soal',
+      'Rekap skor instan dan pemetaan kelemahan materi',
+    ],
+  },
+];
+
+function buildMissingComingSoonCatalog(existingTryouts = []) {
+  const activeCategories = new Set(
+    existingTryouts.map((t) => String(t?.category || '').toLowerCase())
+  );
+  return COMING_SOON_TRYOUTS.filter((cs) => !activeCategories.has(cs.category)).map((cs) => ({
+    ...cs,
+    unlocked: false,
+    best_score: null,
+    attempt_count: 0,
+  }));
+}
+
 export async function fetchCatalog(userId) {
   if (isDemoModeActive()) {
     const store = readDemoStore();
-    return store.tryouts
+    const list = store.tryouts
       .filter((t) => t.is_published)
       .map((t) => {
         const qCount = store.questions.filter((q) => q.tryout_id === t.id).length;
@@ -425,15 +500,17 @@ export async function fetchCatalog(userId) {
           attempt_count: userDone.length,
         };
       });
+    return [...list, ...buildMissingComingSoonCatalog(list)];
   }
 
   const { data, error } = await supabase.rpc('list_catalog');
   if (error) throw new Error(error.message);
-  return (data || []).map((t) => ({
+  const list = (data || []).map((t) => ({
     ...t,
     question_count: Number(t.question_count || 0),
     attempt_count: Number(t.attempt_count || 0),
   }));
+  return [...list, ...buildMissingComingSoonCatalog(list)];
 }
 
 export async function fetchEntitlements(userId) {
@@ -1492,7 +1569,37 @@ function mapFreeTryoutToPackage(tryout, questionCount = null) {
   };
 }
 
+function mapComingSoonToLandingPackage(cs, index) {
+  return {
+    id: cs.id,
+    tryout_id: cs.id,
+    product_code: 'SEGERA',
+    display_name: cs.title,
+    subtitle: cs.subtitle,
+    category: cs.category,
+    duration_days: 0,
+    price_idr: 0,
+    strike_price_idr: null,
+    is_free: false,
+    is_coming_soon: true,
+    is_featured: false,
+    checkout_url: '',
+    banner_url: cs.banner_url || '',
+    features: cs.features || [],
+    sort_order: 900 + index,
+    created_at: null,
+    tryouts: cs,
+  };
+}
+
 export function compareLandingPackages(a, b) {
+  const aSoon = Boolean(a?.is_coming_soon);
+  const bSoon = Boolean(b?.is_coming_soon);
+  if (aSoon !== bSoon) return aSoon ? 1 : -1;
+  if (aSoon && bSoon) {
+    return Number(a?.sort_order ?? 999) - Number(b?.sort_order ?? 999);
+  }
+
   const aFree = Boolean(a?.is_free || Number(a?.price_idr || 0) <= 0);
   const bFree = Boolean(b?.is_free || Number(b?.price_idr || 0) <= 0);
   if (aFree !== bFree) return aFree ? -1 : 1;
@@ -1523,7 +1630,14 @@ export async function fetchPublicLandingPackages() {
         return mapFreeTryoutToPackage(t, qCount);
       });
     const paidPackages = await fetchPaymentProducts();
-    return [...freePackages, ...paidPackages].sort(compareLandingPackages);
+    const combined = [...freePackages, ...paidPackages];
+    const activeCats = new Set(
+      combined.map((p) => String(p.tryouts?.category || p.category || '').toLowerCase())
+    );
+    const comingSoonPackages = COMING_SOON_TRYOUTS.filter((cs) => !activeCats.has(cs.category)).map(
+      mapComingSoonToLandingPackage
+    );
+    return [...combined, ...comingSoonPackages].sort(compareLandingPackages);
   }
 
   const fetchFreeTryouts = async () => {
@@ -1562,7 +1676,15 @@ export async function fetchPublicLandingPackages() {
     .filter((t) => !paidTryoutIds.has(t.id))
     .map((t) => mapFreeTryoutToPackage(t, null));
 
-  return [...freePackages, ...paidPackages].sort(compareLandingPackages);
+  const combined = [...freePackages, ...paidPackages];
+  const activeCats = new Set(
+    combined.map((p) => String(p.tryouts?.category || p.category || '').toLowerCase())
+  );
+  const comingSoonPackages = COMING_SOON_TRYOUTS.filter((cs) => !activeCats.has(cs.category)).map(
+    mapComingSoonToLandingPackage
+  );
+
+  return [...combined, ...comingSoonPackages].sort(compareLandingPackages);
 }
 
 export async function claimPendingOrders() {

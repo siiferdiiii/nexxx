@@ -186,7 +186,7 @@ export default function StudentWorkspace({
   // Status akses peserta sebenarnya (tanpa bypass admin, agar tampilan katalog 100% akurat!)
   const isUnlockedForStudent = useCallback(
     (t) => {
-      if (!t) return false;
+      if (!t || t.is_coming_soon) return false;
       if (t.is_free) return true;
       return entitlements.some(
         (e) =>
@@ -250,21 +250,23 @@ export default function StudentWorkspace({
       }
     }
 
+    const playableCatalog = catalog.filter((t) => !t.is_coming_soon);
+
     const nextUnlockedTryout =
-      catalog.find(
+      playableCatalog.find(
         (t) => isUnlockedForStudent(t) && t.attempt_count === 0 && t.category === targetCat
       ) ||
-      catalog.find((t) => isUnlockedForStudent(t) && t.attempt_count === 0) ||
+      playableCatalog.find((t) => isUnlockedForStudent(t) && t.attempt_count === 0) ||
       null;
 
     const repeatUnlockedTryout =
-      catalog
+      playableCatalog
         .filter((t) => isUnlockedForStudent(t) && t.attempt_count > 0)
         .sort((a, b) => Number(a.best_score ?? 0) - Number(b.best_score ?? 0))[0] || null;
 
     const nextLockedTryout =
-      catalog.find((t) => !isUnlockedForStudent(t) && t.category === targetCat) ||
-      catalog.find((t) => !isUnlockedForStudent(t)) ||
+      playableCatalog.find((t) => !isUnlockedForStudent(t) && t.category === targetCat) ||
+      playableCatalog.find((t) => !isUnlockedForStudent(t)) ||
       null;
 
     return {
@@ -284,19 +286,23 @@ export default function StudentWorkspace({
     };
   }, [attempts, catalog, openAttempt, profile, activeFormationRule, isUnlockedForStudent]);
 
-  // Filtered catalog
+  // Filtered catalog (active packages first, Segera Hadir after)
   const filteredCatalog = useMemo(() => {
     const q = searchQ.trim().toLowerCase();
-    return catalog.filter((t) => {
-      const unlockedReal = isUnlockedForStudent(t);
-      if (catFilter !== 'semua' && t.category !== catFilter) return false;
-      if (accessFilter === 'gratis' && !t.is_free) return false;
-      if (accessFilter === 'terbuka' && !unlockedReal) return false;
-      if (accessFilter === 'berbayar' && t.is_free) return false;
-      if (accessFilter === 'selesai' && t.attempt_count === 0) return false;
-      if (q && !(t.title + ' ' + (t.subtitle || '')).toLowerCase().includes(q)) return false;
-      return true;
-    });
+    return catalog
+      .filter((t) => {
+        const unlockedReal = isUnlockedForStudent(t);
+        const isSoon = Boolean(t.is_coming_soon);
+        if (catFilter !== 'semua' && t.category !== catFilter) return false;
+        if (accessFilter === 'gratis' && (isSoon || !t.is_free)) return false;
+        if (accessFilter === 'terbuka' && (isSoon || !unlockedReal)) return false;
+        if (accessFilter === 'berbayar' && (isSoon || t.is_free)) return false;
+        if (accessFilter === 'segera' && !isSoon) return false;
+        if (accessFilter === 'selesai' && t.attempt_count === 0) return false;
+        if (q && !(t.title + ' ' + (t.subtitle || '')).toLowerCase().includes(q)) return false;
+        return true;
+      })
+      .sort((a, b) => Number(Boolean(a.is_coming_soon)) - Number(Boolean(b.is_coming_soon)));
   }, [catalog, catFilter, accessFilter, searchQ, isUnlockedForStudent]);
 
   // Filtered leaderboard
@@ -326,6 +332,10 @@ export default function StudentWorkspace({
   };
 
   const handleLaunchTryout = (tryout, { forceStaffPreview = false } = {}) => {
+    if (tryout?.is_coming_soon) {
+      notify.info('Paket ini sedang dalam tahap penyusunan dan akan segera hadir.');
+      return;
+    }
     if (!isUnlockedForStudent(tryout) && !(forceStaffPreview && isStaff)) {
       const linkedProd = paymentProducts.find((p) => p.tryout_id === tryout.id);
       setCheckoutProd(
@@ -1262,6 +1272,7 @@ export default function StudentWorkspace({
                       <option value="terbuka">Sudah Terbuka</option>
                       <option value="berbayar">Paket Berbayar</option>
                       <option value="gratis">Paket Gratis</option>
+                      <option value="segera">Segera Hadir</option>
                       <option value="selesai">Pernah Dikerjakan</option>
                     </select>
 
@@ -1302,12 +1313,18 @@ export default function StudentWorkspace({
                 ) : (
                   <div className="ws-tryout-grid">
                     {filteredCatalog.map((t) => {
-                      const isRunning = openAttempt?.tryout_id === t.id;
+                      const isSoon = Boolean(t.is_coming_soon);
+                      const isRunning = !isSoon && openAttempt?.tryout_id === t.id;
                       const unlockedReal = isUnlockedForStudent(t);
-                      const linkedProd = paymentProducts.find((p) => p.tryout_id === t.id);
+                      const linkedProd = !isSoon
+                        ? paymentProducts.find((p) => p.tryout_id === t.id)
+                        : null;
 
                       return (
-                        <article key={t.id} className="ws-tryout-card">
+                        <article
+                          key={t.id}
+                          className={`ws-tryout-card ${isSoon ? 'is-coming-soon' : ''}`}
+                        >
                           <div
                             className="nx-banner-head is-compact"
                             style={{ backgroundImage: `url(${resolveTryoutBanner(t)})` }}
@@ -1326,7 +1343,11 @@ export default function StudentWorkspace({
                                 >
                                   {t.difficulty}
                                 </span>
-                                {t.is_free ? (
+                                {isSoon ? (
+                                  <span className="tag tag-neutral">
+                                    <Clock size={11} /> Segera Hadir
+                                  </span>
+                                ) : t.is_free ? (
                                   <span className="tag tag-emerald">Gratis</span>
                                 ) : unlockedReal ? (
                                   <span className="tag tag-emerald">Aktif</span>
@@ -1378,7 +1399,11 @@ export default function StudentWorkspace({
                               flexWrap: 'wrap',
                             }}
                           >
-                            {t.best_score != null ? (
+                            {isSoon ? (
+                              <span style={{ fontSize: '12.5px', color: 'var(--ink-muted)' }}>
+                                Dalam penyusunan soal
+                              </span>
+                            ) : t.best_score != null ? (
                               <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--emerald)' }}>
                                 Skor Terbaik: <span className="mono">{t.best_score}</span>
                               </span>
@@ -1389,7 +1414,7 @@ export default function StudentWorkspace({
                             )}
 
                             <div style={{ display: 'flex', gap: '6px', alignItems: 'center' }}>
-                              {!unlockedReal && isStaff && !isRunning && (
+                              {!isSoon && !unlockedReal && isStaff && !isRunning && (
                                 <button
                                   type="button"
                                   className="btn btn-subtle btn-sm"
@@ -1400,35 +1425,45 @@ export default function StudentWorkspace({
                                 </button>
                               )}
 
-                              <button
-                                type="button"
-                                className={`btn btn-sm ${
-                                  isRunning
-                                    ? 'btn-accent'
-                                    : unlockedReal
-                                    ? 'btn-primary'
-                                    : 'btn-outline'
-                                }`}
-                                onClick={() => handleLaunchTryout(t)}
-                              >
-                                {isRunning ? (
-                                  <>
-                                    <Clock size={14} /> Lanjutkan
-                                  </>
-                                ) : !unlockedReal ? (
-                                  <>
-                                    <Lock size={14} /> {linkedProd ? 'Beli Paket' : 'Buka Akses'}
-                                  </>
-                                ) : t.attempt_count > 0 ? (
-                                  <>
-                                    <RotateCcw size={14} /> Ulangi
-                                  </>
-                                ) : (
-                                  <>
-                                    <Play size={13} fill="currentColor" /> Mulai
-                                  </>
-                                )}
-                              </button>
+                              {isSoon ? (
+                                <button
+                                  type="button"
+                                  className="btn btn-subtle btn-sm"
+                                  disabled
+                                >
+                                  <Clock size={13} /> Segera Hadir
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className={`btn btn-sm ${
+                                    isRunning
+                                      ? 'btn-accent'
+                                      : unlockedReal
+                                      ? 'btn-primary'
+                                      : 'btn-outline'
+                                  }`}
+                                  onClick={() => handleLaunchTryout(t)}
+                                >
+                                  {isRunning ? (
+                                    <>
+                                      <Clock size={14} /> Lanjutkan
+                                    </>
+                                  ) : !unlockedReal ? (
+                                    <>
+                                      <Lock size={14} /> {linkedProd ? 'Beli Paket' : 'Buka Akses'}
+                                    </>
+                                  ) : t.attempt_count > 0 ? (
+                                    <>
+                                      <RotateCcw size={14} /> Ulangi
+                                    </>
+                                  ) : (
+                                    <>
+                                      <Play size={13} fill="currentColor" /> Mulai
+                                    </>
+                                  )}
+                                </button>
+                              )}
                             </div>
                           </div>
                           </div>
@@ -1581,11 +1616,13 @@ export default function StudentWorkspace({
                       style={{ width: 'auto', minHeight: '40px' }}
                     >
                       <option value="semua">Semua Paket Tryout</option>
-                      {catalog.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.title}
-                        </option>
-                      ))}
+                      {catalog
+                        .filter((t) => !t.is_coming_soon)
+                        .map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.title}
+                          </option>
+                        ))}
                     </select>
 
                     {isStaff && shownLeaderboard.length > 0 && (
