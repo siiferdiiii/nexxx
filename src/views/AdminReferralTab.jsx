@@ -8,7 +8,6 @@ import {
   Plus,
   RefreshCw,
   Trash2,
-  Upload,
   X,
 } from 'lucide-react';
 import { useFeedback } from '../components/FeedbackContext.jsx';
@@ -16,7 +15,6 @@ import {
   adminFetchStudyMaterials,
   adminSaveStudyMaterial,
   adminDeleteStudyMaterial,
-  adminUploadStudyPdf,
   adminFetchReferralLogs,
 } from '../lib/api.js';
 import { CATEGORIES, categoryLabel } from '../lib/scoring.js';
@@ -41,7 +39,6 @@ export default function AdminReferralTab() {
 
   const [editing, setEditing] = useState(null);
   const [saving, setSaving] = useState(false);
-  const [uploadingPdf, setUploadingPdf] = useState(false);
 
   const loadAll = useCallback(
     async ({ silent = false } = {}) => {
@@ -65,22 +62,6 @@ export default function AdminReferralTab() {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
-
-  const handleUploadPdf = async (e) => {
-    const file = e.target.files?.[0];
-    e.target.value = '';
-    if (!file) return;
-    setUploadingPdf(true);
-    try {
-      const url = await adminUploadStudyPdf(file);
-      setEditing((prev) => ({ ...prev, file_url: url }));
-      notify.success('File PDF berhasil diunggah ke Supabase Storage!');
-    } catch (err) {
-      notify.error(err.message);
-    } finally {
-      setUploadingPdf(false);
-    }
-  };
 
   const handleSave = async (e) => {
     e.preventDefault();
@@ -124,7 +105,7 @@ export default function AdminReferralTab() {
         <div>
           <h2 style={{ fontSize: '21px', fontWeight: 800 }}>Bonus PDF Materi & Referral (Opsi A)</h2>
           <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
-            Upload file PDF langsung atau tempel link Google Drive. Akses link hanya terbuka setelah teman yang diajak peserta menyelesaikan 1 Tryout Gratis.
+            Tempel tautan Google Drive file PDF kamu agar hemat penyimpanan server. Akses link hanya terbuka setelah teman yang diajak peserta menyelesaikan 1 Tryout Gratis.
           </p>
         </div>
         <button
@@ -238,27 +219,30 @@ export default function AdminReferralTab() {
               </div>
 
               <div className="field" style={{ gridColumn: '1 / -1' }}>
-                <label className="field-label">Link PDF (Google Drive / URL Langsung / Upload PDF)</label>
+                <label className="field-label">Link Google Drive PDF</label>
                 <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                   <input
                     type="url"
                     className="input"
                     style={{ flex: 1, minWidth: '220px' }}
-                    placeholder="https://drive.google.com/file/d/... atau hasil upload di kanan"
+                    placeholder="https://drive.google.com/file/d/.../view?usp=sharing"
                     value={editing.file_url || ''}
                     onChange={(e) => setEditing({ ...editing, file_url: e.target.value })}
                   />
-                  <label className="btn btn-outline btn-sm">
-                    <Upload size={14} /> {uploadingPdf ? 'Mengunggah...' : 'Upload File .pdf'}
-                    <input
-                      type="file"
-                      accept=".pdf,application/pdf"
-                      disabled={uploadingPdf}
-                      onChange={handleUploadPdf}
-                      style={{ display: 'none' }}
-                    />
-                  </label>
+                  {String(editing.file_url || '').trim() && (
+                    <a
+                      href={editing.file_url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="btn btn-outline btn-sm"
+                    >
+                      <ExternalLink size={14} /> Uji Link
+                    </a>
+                  )}
                 </div>
+                <span className="field-hint">
+                  Pastikan akses file di Google Drive diatur ke <strong>&quot;Siapa saja yang memiliki link (Pelihat / Viewer)&quot;</strong> agar peserta bisa langsung membaca atau mengunduhnya.
+                </span>
               </div>
             </div>
 
@@ -272,7 +256,7 @@ export default function AdminReferralTab() {
             </label>
 
             <div>
-              <button type="submit" className="btn btn-primary" disabled={saving || uploadingPdf}>
+              <button type="submit" className="btn btn-primary" disabled={saving}>
                 <Check size={16} /> {saving ? 'Menyimpan...' : 'Simpan Materi PDF'}
               </button>
             </div>
