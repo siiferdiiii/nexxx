@@ -406,6 +406,8 @@ function isTryoutUnlockedDemo(store, userId, tryout, { allowStaffBypass = false 
   );
 }
 
+export const COMING_SOON_CATEGORIES = ['utbk', 'kedinasan', 'sekolah'];
+
 const COMING_SOON_TRYOUTS = [
   {
     id: 'coming-soon-utbk',
@@ -2211,4 +2213,77 @@ export async function adminFetchReferralLogs() {
     throw new Error(error.message);
   }
   return data || [];
+}
+
+export async function adminFetchAnalytics() {
+  if (isDemoModeActive()) {
+    const store = readDemoStore();
+    const nowMs = Date.now();
+    const profiles = [...(store.profiles || [])].sort(
+      (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
+    );
+    const orders = [...(store.paymentOrders || [])].sort(
+      (a, b) => new Date(b.created_at || 0) - new Date(a.created_at || 0)
+    );
+    const referrals = await adminFetchReferralLogs();
+    const attempts = (store.attempts || [])
+      .filter((a) => a.finished_at)
+      .sort((a, b) => new Date(b.finished_at || 0) - new Date(a.finished_at || 0));
+    const entitlements = (store.entitlements || []).filter(
+      (e) => new Date(e.expires_at).getTime() > nowMs
+    );
+    return { profiles, orders, referrals, attempts, entitlements };
+  }
+
+  const [profRes, ordRes, refRes, attRes, entRes] = await Promise.allSettled([
+    supabase
+      .from('profiles')
+      .select('id, full_name, email, role, formation_type, target_exam, created_at')
+      .order('created_at', { ascending: false })
+      .limit(2000),
+    supabase
+      .from('payment_orders')
+      .select(
+        'id, ref_id, product_code, item_title, amount_paid, buyer_name, buyer_email, resolved_email, scope, duration_days, status, activated_user_id, created_at, activated_at'
+      )
+      .order('created_at', { ascending: false })
+      .limit(1000),
+    adminFetchReferralLogs(),
+    supabase
+      .from('attempts')
+      .select('id, tryout_id, user_id, score, max_score, finished_at')
+      .not('finished_at', 'is', null)
+      .order('finished_at', { ascending: false })
+      .limit(2000),
+    supabase
+      .from('user_entitlements')
+      .select('id, user_id, scope, expires_at')
+      .gt('expires_at', new Date().toISOString())
+      .limit(2000),
+  ]);
+
+  if (profRes.status === 'fulfilled' && profRes.value.error) {
+    throw new Error(profRes.value.error.message);
+  }
+
+  const profiles =
+    profRes.status === 'fulfilled' && Array.isArray(profRes.value?.data)
+      ? profRes.value.data
+      : [];
+  const orders =
+    ordRes.status === 'fulfilled' && !ordRes.value?.error && Array.isArray(ordRes.value?.data)
+      ? ordRes.value.data
+      : [];
+  const referrals =
+    refRes.status === 'fulfilled' && Array.isArray(refRes.value) ? refRes.value : [];
+  const attempts =
+    attRes.status === 'fulfilled' && !attRes.value?.error && Array.isArray(attRes.value?.data)
+      ? attRes.value.data
+      : [];
+  const entitlements =
+    entRes.status === 'fulfilled' && !entRes.value?.error && Array.isArray(entRes.value?.data)
+      ? entRes.value.data
+      : [];
+
+  return { profiles, orders, referrals, attempts, entitlements };
 }

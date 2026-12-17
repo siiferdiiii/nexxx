@@ -20,11 +20,13 @@ import {
   EyeOff,
   RefreshCw,
   FileText,
-  Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Image as ImageIcon,
+  Clock,
+  BarChart3,
 } from 'lucide-react';
+import AdminAnalyticsTab from './AdminAnalyticsTab.jsx';
 import AdminLynkTab from './AdminLynkTab.jsx';
 import AdminReferralTab from './AdminReferralTab.jsx';
 import { ThemeToggleButton } from '../components/ThemeContext.jsx';
@@ -54,6 +56,7 @@ import {
   categoryLabel,
   scopeLabel,
 } from '../lib/scoring.js';
+import { COMING_SOON_CATEGORIES } from '../lib/api.js';
 import {
   downloadQuestionTemplate,
   parseQuestionsExcel,
@@ -66,16 +69,17 @@ const ADMIN_NAV_GROUPS = [
   {
     label: 'Konten & Produk',
     items: [
-      { id: 'tryouts', label: 'Bank Tryout & Soal', icon: BookOpen },
-      { id: 'payments', label: 'Lynk.id & Transaksi', icon: CreditCard },
-      { id: 'materials', label: 'Materi PDF & Referral', icon: FileText },
+      { id: 'tryouts', label: 'Bank Tryout & Soal', shortLabel: 'Paket', icon: BookOpen },
+      { id: 'payments', label: 'Lynk.id & Transaksi', shortLabel: 'Lynk', icon: CreditCard },
+      { id: 'materials', label: 'Materi PDF & Referral', shortLabel: 'PDF', icon: FileText },
     ],
   },
   {
     label: 'Operasional & Data',
     items: [
-      { id: 'results', label: 'Hasil & Ekspor', icon: Trophy },
-      { id: 'students', label: 'Peserta', icon: Users },
+      { id: 'analytics', label: 'Statistik & Omset', shortLabel: 'Statistik', icon: BarChart3 },
+      { id: 'results', label: 'Hasil & Ekspor', shortLabel: 'Hasil', icon: Trophy },
+      { id: 'students', label: 'Peserta', shortLabel: 'Peserta', icon: Users },
     ],
   },
 ];
@@ -130,7 +134,33 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
   const userRole = currentUser?.role || 'admin';
   const isFullAdmin = userRole === 'admin';
   const [collapsed, setCollapsed] = useState(false);
-  const [mobileMenu, setMobileMenu] = useState(false);
+
+  // Sync visualViewport bottom offset for mobile bottom nav bar
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncViewportBottom = () => {
+      const vv = window.visualViewport;
+      if (!vv) {
+        document.documentElement.style.setProperty('--vv-bottom-offset', '0px');
+        return;
+      }
+      const rawGap = Math.round(window.innerHeight - (vv.height + vv.offsetTop));
+      const safeOffset = rawGap > 0 && rawGap < 140 ? rawGap : 0;
+      document.documentElement.style.setProperty('--vv-bottom-offset', `${safeOffset}px`);
+    };
+
+    syncViewportBottom();
+    const vv = window.visualViewport;
+    window.addEventListener('resize', syncViewportBottom);
+    vv?.addEventListener('resize', syncViewportBottom);
+    vv?.addEventListener('scroll', syncViewportBottom);
+    return () => {
+      window.removeEventListener('resize', syncViewportBottom);
+      vv?.removeEventListener('resize', syncViewportBottom);
+      vv?.removeEventListener('scroll', syncViewportBottom);
+      document.documentElement.style.removeProperty('--vv-bottom-offset');
+    };
+  }, []);
 
   const [tab, setTabState] = useState(() => {
     if (typeof window === 'undefined') return 'tryouts';
@@ -550,7 +580,19 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
     }
   };
 
+  const switchAdminTab = (id) => {
+    setTab(id);
+    if (id !== 'tryouts') setActiveBank(null);
+  };
+
   const activeTabMeta = ADMIN_TABS.find((t) => t.id === tab) || ADMIN_TABS[0];
+
+  const publishedCats = new Set(
+    tryouts.filter((t) => t.is_published).map((t) => String(t.category || '').toLowerCase())
+  );
+  const comingSoonCats = COMING_SOON_CATEGORIES.filter((c) => !publishedCats.has(c));
+  const totalQuestionsCount = tryouts.reduce((acc, t) => acc + Number(t.question_count || 0), 0);
+  const publishedCount = tryouts.filter((t) => t.is_published).length;
 
   const renderAdminNav = (isCollapsedView = false) => (
     <>
@@ -564,10 +606,7 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
               <button
                 key={item.id}
                 type="button"
-                onClick={() => {
-                  setTab(item.id);
-                  setMobileMenu(false);
-                }}
+                onClick={() => switchAdminTab(item.id)}
                 aria-current={active ? 'page' : undefined}
                 title={isCollapsedView ? item.label : undefined}
                 className={`ws-nav-item ${active ? 'is-active' : ''}`}
@@ -656,91 +695,18 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
         </div>
       </aside>
 
-      {/* Mobile Navigation Drawer */}
-      <AnimatePresence>
-        {mobileMenu && (
-          <motion.div
-            className="ws-mobile-overlay"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setMobileMenu(false)}
-          >
-            <motion.aside
-              className="ws-mobile-sheet"
-              initial={{ x: -280 }}
-              animate={{ x: 0 }}
-              exit={{ x: -280 }}
-              transition={{ type: 'spring', stiffness: 400, damping: 36 }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <BrandLogo
-                  size={34}
-                  label="Nexora Studio"
-                  badge={{
-                    text: isFullAdmin ? 'ADMIN' : 'CO-ADMIN',
-                    tone: isFullAdmin ? 'tag-accent' : 'tag-cobalt',
-                  }}
-                />
-                <button
-                  type="button"
-                  className="btn btn-subtle btn-sm"
-                  aria-label="Tutup menu admin"
-                  onClick={() => setMobileMenu(false)}
-                >
-                  <X size={17} />
-                </button>
-              </div>
-
-              <nav style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
-                {renderAdminNav(false)}
-              </nav>
-
-              <div className="ws-sidebar-foot">
-                <div>
-                  <strong style={{ fontSize: '13.5px', display: 'block' }}>
-                    {currentUser?.full_name || 'Pengelola Nexora'}
-                  </strong>
-                  <span style={{ fontSize: '12px', color: 'var(--ink-muted)' }}>
-                    {isFullAdmin ? 'Administrator Penuh' : 'Co-Admin Konten'}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  className="btn btn-outline btn-sm"
-                  onClick={() => {
-                    setMobileMenu(false);
-                    onExitToStudent();
-                  }}
-                >
-                  <ArrowLeft size={15} /> Lihat Ruang Peserta
-                </button>
-              </div>
-            </motion.aside>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* Main Content Wrap */}
       <div className="ws-main-wrap">
-        <header className="ws-topbar">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
-            <button
-              type="button"
-              className="btn btn-subtle btn-sm ws-mobile-menu-btn"
-              aria-label="Buka menu navigasi admin"
-              onClick={() => setMobileMenu(true)}
-            >
-              <Menu size={18} />
-            </button>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flexWrap: 'wrap' }}>
-              <h1 style={{ fontSize: 'clamp(18px, 2.2vw, 23px)', fontWeight: 800, letterSpacing: '-0.025em' }}>
-                {activeTabMeta?.label || 'Admin Studio'}
-              </h1>
-              <span className={`tag ${isFullAdmin ? 'tag-accent' : 'tag-cobalt'} adm-topbar-role`}>
+        <header className="ws-topbar adm-topbar">
+          <div className="adm-topbar-left">
+            <h1 className="adm-topbar-title">
+              {activeTabMeta?.label || 'Admin Studio'}
+            </h1>
+            <div className="adm-topbar-sub">
+              <span className={`tag ${isFullAdmin ? 'tag-accent' : 'tag-cobalt'} adm-role-pill`}>
                 {isFullAdmin ? 'ADMIN' : 'CO-ADMIN'}
               </span>
+              <span className="adm-studio-label">Nexora Studio</span>
             </div>
           </div>
 
@@ -749,7 +715,7 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
             <button type="button" className="btn btn-outline btn-sm" onClick={onExitToStudent}>
               <ArrowLeft size={15} />
               <span>
-                <span className="adm-back-text-full">Lihat </span>Ruang Peserta
+                <span className="adm-back-text-full">Ruang </span>Peserta
               </span>
             </button>
           </div>
@@ -765,10 +731,10 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
               <>
                 <div className="adm-page-head">
                   <div>
-                    <h1 style={{ fontSize: 'clamp(21px, 2.5vw, 25px)', fontWeight: 800 }}>
+                    <h2 style={{ fontSize: 'clamp(20px, 2.4vw, 24px)', fontWeight: 800 }}>
                       Manajemen Paket Simulasi
-                    </h1>
-                    <p style={{ color: 'var(--ink-secondary)', fontSize: '14px', marginTop: '2px' }}>
+                    </h2>
+                    <p style={{ color: 'var(--ink-secondary)', fontSize: '13.5px', marginTop: '2px' }}>
                       Buat paket baru, atur skema skoring (SKD BKN / Skala 1000 / Standar), dan kelola bank soal.
                     </p>
                   </div>
@@ -780,6 +746,31 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
                     <Plus size={16} /> Buat Paket Tryout
                   </button>
                 </div>
+
+                {!loadingTryouts && (
+                  <div className="adm-summary-strip">
+                    <div className="adm-summary-item">
+                      <span className="adm-summary-lbl">Paket Terbit</span>
+                      <strong className="mono adm-summary-val">
+                        {publishedCount}
+                        <span className="adm-summary-sub">/{tryouts.length}</span>
+                      </strong>
+                    </div>
+                    <div className="adm-summary-item">
+                      <span className="adm-summary-lbl">Total Soal</span>
+                      <strong className="mono adm-summary-val">{totalQuestionsCount}</strong>
+                    </div>
+                    {comingSoonCats.length > 0 && (
+                      <div className="adm-summary-notice">
+                        <Clock size={14} style={{ flexShrink: 0, color: 'var(--amber)' }} />
+                        <span>
+                          Kategori <strong>{comingSoonCats.map(categoryLabel).join(', ')}</strong>{' '}
+                          otomatis tampil sebagai <em>Segera Hadir</em> di katalog peserta hingga paket terbit dibuat.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Inline Create/Edit Form */}
                 <AnimatePresence>
@@ -2102,7 +2093,33 @@ export default function AdminStudio({ currentUser, passingGrades, onExitToStuden
             TAB 6: BONUS MATERI PDF & LOG REFERRAL
            ==================================================================== */}
         {tab === 'materials' && <AdminReferralTab />}
+
+        {/* ====================================================================
+            TAB 7: STATISTIK, OMSET, TRANSAKSI & REFERRAL
+           ==================================================================== */}
+        {tab === 'analytics' && (
+          <AdminAnalyticsTab onNavigateTab={(nextTab) => switchAdminTab(nextTab)} />
+        )}
         </main>
+
+        {/* Mobile Admin Bottom Tab Bar */}
+        <nav className="adm-bottom-nav" aria-label="Navigasi cepat admin mobile">
+          {ADMIN_TABS.map((item) => {
+            const Icon = item.icon;
+            const active = tab === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`adm-bnav-btn ${active ? 'is-active' : ''}`}
+                onClick={() => switchAdminTab(item.id)}
+              >
+                <Icon size={18} aria-hidden="true" />
+                <span>{item.shortLabel || item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
       </div>
 
       {/* Modal Reset Kata Sandi Manual (Bebas Limit Brevo / Email SMTP) */}

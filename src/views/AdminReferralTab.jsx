@@ -103,7 +103,7 @@ export default function AdminReferralTab() {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '22px' }}>
       <div className="adm-page-head">
         <div>
-          <h2 style={{ fontSize: '21px', fontWeight: 800 }}>Bonus PDF Materi & Referral (Opsi A)</h2>
+          <h2 style={{ fontSize: '21px', fontWeight: 800 }}>Bonus PDF Materi & Referral</h2>
           <p style={{ fontSize: '13.5px', color: 'var(--ink-secondary)' }}>
             Tempel tautan Google Drive file PDF kamu agar hemat penyimpanan server. Akses link hanya terbuka setelah teman yang diajak peserta menyelesaikan 1 Tryout Gratis.
           </p>
