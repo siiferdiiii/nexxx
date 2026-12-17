@@ -1009,7 +1009,8 @@ export default function StudentWorkspace({
                                         />
                                       </div>
                                       <span className="ws-spark-lbl">
-                                        #{startIdx + i} · {formatShortDate(att.finished_at)}
+                                        <strong>#{startIdx + i}</strong>
+                                        <span>{formatShortDate(att.finished_at)}</span>
                                       </span>
                                     </div>
                                   );
@@ -1847,7 +1848,7 @@ export default function StudentWorkspace({
                         >
                           <code
                             className="mono"
-                            style={{ fontSize: '13px', fontWeight: 700, flex: 1, minWidth: '200px', wordBreak: 'break-all' }}
+                            style={{ fontSize: '12.5px', fontWeight: 700, flex: '1 1 160px', minWidth: 0, wordBreak: 'break-all' }}
                           >
                             {refLink}
                           </code>
