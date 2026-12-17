@@ -25,6 +25,7 @@ import {
   Copy,
   Share2,
   ChevronRight,
+  ChevronLeft,
   TrendingUp,
   Target,
 } from 'lucide-react';
@@ -66,7 +67,6 @@ const NAV_GROUPS = [
   {
     label: 'Akun & Akses',
     items: [
-      { id: 'materials', label: 'Materi PDF & Referral', icon: Gift },
       { id: 'profile', label: 'Profil & Akses Paket', icon: UserCog },
     ],
   },
@@ -146,6 +146,36 @@ export default function StudentWorkspace({
     setEditFormation(profile?.formation_type || 'umum');
     setEditTarget(profile?.target_exam || 'cpns');
   }, [profile]);
+
+  // Guard against mobile browser bottom-bar / fullscreen-exit fixed-viewport offset
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const syncViewportBottom = () => {
+      const vv = window.visualViewport;
+      if (!vv) {
+        document.documentElement.style.setProperty('--vv-bottom-offset', '0px');
+        return;
+      }
+      const rawGap = Math.round(window.innerHeight - (vv.height + vv.offsetTop));
+      // Ignore keyboard open (> 140px), compensate only system/browser bar inset drift
+      const safeOffset = rawGap > 0 && rawGap < 140 ? rawGap : 0;
+      document.documentElement.style.setProperty('--vv-bottom-offset', `${safeOffset}px`);
+    };
+
+    syncViewportBottom();
+    const vv = window.visualViewport;
+    window.addEventListener('resize', syncViewportBottom);
+    document.addEventListener('fullscreenchange', syncViewportBottom);
+    vv?.addEventListener('resize', syncViewportBottom);
+    vv?.addEventListener('scroll', syncViewportBottom);
+    return () => {
+      window.removeEventListener('resize', syncViewportBottom);
+      document.removeEventListener('fullscreenchange', syncViewportBottom);
+      vv?.removeEventListener('resize', syncViewportBottom);
+      vv?.removeEventListener('scroll', syncViewportBottom);
+      document.documentElement.style.removeProperty('--vv-bottom-offset');
+    };
+  }, []);
 
   const isStaff = profile?.role === 'admin' || profile?.role === 'coadmin';
   const demoMode = isDemoModeActive();
@@ -638,79 +668,90 @@ export default function StudentWorkspace({
                   </section>
                 )}
 
-                {/* 2. PRIMARY HERO: LEARNING READINESS & SUBTEST DIAGNOSTIC */}
+                {/* 2. PRIMARY HERO: LEARNING READINESS & SUBTEST DIAGNOSTIC (WITH STUDY BANNER) */}
                 {attempts.length === 0 ? (
-                  <section className="ws-panel ws-readiness-card is-onboarding">
-                    <div className="ws-readiness-head">
-                      <div>
-                        <span className="ws-eyebrow">DIAGNOSTIK AWAL BELAJAR</span>
-                        <h2 className="ws-readiness-empty-title">
+                  <section className="ws-readiness-card is-onboarding">
+                    <div
+                      className="nx-banner-head ws-readiness-banner"
+                      style={{ backgroundImage: "url('/banners/banner-student-study.jpg')" }}
+                    >
+                      <div className="nx-banner-content">
+                        <div className="nx-banner-badges">
+                          <span className="tag tag-accent">DIAGNOSTIK AWAL</span>
+                        </div>
+                        <h2 className="nx-banner-title ws-readiness-empty-title">
                           Petakan Kesiapan Awal SKD Kamu
                         </h2>
-                        <p className="ws-readiness-note">
-                          Kerjakan 1 simulasi pertama untuk mengukur posisi skormu di TWK, TIU, dan
-                          TKP terhadap ambang batas{' '}
-                          <strong>{activeFormationRule?.label || 'Formasi Umum'}</strong>.
-                        </p>
                       </div>
                     </div>
 
-                    <div className="ws-pg-targets-row">
-                      {activeFormationRule?.twk_min != null && (
-                        <span className="tag tag-neutral mono">
-                          Target TWK ≥ {activeFormationRule.twk_min}
-                        </span>
-                      )}
-                      {activeFormationRule?.tiu_min != null && (
-                        <span className="tag tag-neutral mono">
-                          Target TIU ≥ {activeFormationRule.tiu_min}
-                        </span>
-                      )}
-                      {activeFormationRule?.tkp_min != null && (
-                        <span className="tag tag-neutral mono">
-                          Target TKP ≥ {activeFormationRule.tkp_min}
-                        </span>
-                      )}
-                      {activeFormationRule?.total_min != null && (
-                        <span className="tag tag-neutral mono">
-                          Target Total ≥ {activeFormationRule.total_min}
-                        </span>
-                      )}
-                    </div>
+                    <div className="ws-readiness-body">
+                      <p className="ws-readiness-note">
+                        Kerjakan 1 simulasi pertama untuk mengukur posisi skormu di TWK, TIU, dan
+                        TKP terhadap ambang batas{' '}
+                        <strong>{activeFormationRule?.label || 'Formasi Umum'}</strong>.
+                      </p>
 
-                    <div className="ws-readiness-actions">
-                      {learningOverview.nextUnlockedTryout ? (
+                      <div className="ws-pg-targets-row">
+                        {activeFormationRule?.twk_min != null && (
+                          <span className="tag tag-neutral mono">
+                            Target TWK ≥ {activeFormationRule.twk_min}
+                          </span>
+                        )}
+                        {activeFormationRule?.tiu_min != null && (
+                          <span className="tag tag-neutral mono">
+                            Target TIU ≥ {activeFormationRule.tiu_min}
+                          </span>
+                        )}
+                        {activeFormationRule?.tkp_min != null && (
+                          <span className="tag tag-neutral mono">
+                            Target TKP ≥ {activeFormationRule.tkp_min}
+                          </span>
+                        )}
+                        {activeFormationRule?.total_min != null && (
+                          <span className="tag tag-neutral mono">
+                            Target Total ≥ {activeFormationRule.total_min}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="ws-readiness-actions">
+                        {learningOverview.nextUnlockedTryout ? (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => handleLaunchTryout(learningOverview.nextUnlockedTryout)}
+                          >
+                            <Play size={15} fill="currentColor" /> Mulai Simulasi Pertama
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => setTab('catalog')}
+                          >
+                            Pilih Paket Latihan <ChevronRight size={15} />
+                          </button>
+                        )}
                         <button
                           type="button"
-                          className="btn btn-primary"
-                          onClick={() => handleLaunchTryout(learningOverview.nextUnlockedTryout)}
+                          className="btn btn-subtle"
+                          onClick={() => setTab('profile')}
                         >
-                          <Play size={15} fill="currentColor" /> Mulai Simulasi Pertama
+                          Sesuaikan Formasi
                         </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => setTab('catalog')}
-                        >
-                          Pilih Paket Latihan <ChevronRight size={15} />
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        className="btn btn-subtle"
-                        onClick={() => setTab('profile')}
-                      >
-                        Sesuaikan Formasi
-                      </button>
+                      </div>
                     </div>
                   </section>
                 ) : (
-                  <section className="ws-panel ws-readiness-card" aria-label="Ringkasan kesiapan belajar">
-                    <div className="ws-readiness-top">
-                      <div className="ws-readiness-score-block">
-                        <div className="ws-readiness-badges">
-                          <span className="ws-eyebrow">PROGRES & KESIAPAN BELAJAR</span>
+                  <section className="ws-readiness-card" aria-label="Ringkasan kesiapan belajar">
+                    <div
+                      className="nx-banner-head ws-readiness-banner"
+                      style={{ backgroundImage: "url('/banners/banner-student-study.jpg')" }}
+                    >
+                      <div className="nx-banner-content ws-readiness-banner-content">
+                        <div className="nx-banner-badges">
+                          <span className="tag tag-accent">PROGRES BELAJAR</span>
                           {learningOverview.skdEval && (
                             <span
                               className={`tag ${
@@ -718,7 +759,7 @@ export default function StudentWorkspace({
                               }`}
                             >
                               {learningOverview.skdEval.pass
-                                ? 'Lulus Passing Grade'
+                                ? 'Lulus PG'
                                 : 'Belum Tembus PG'}
                             </span>
                           )}
@@ -750,15 +791,17 @@ export default function StudentWorkspace({
                           )}
                         </div>
 
-                        <span className="ws-score-caption">
-                          Sesi terakhir:{' '}
+                        <span className="ws-banner-caption">
+                          Terakhir:{' '}
                           <strong>
                             {learningOverview.latestAttempt.tryouts?.title || 'Simulasi Tryout'}
                           </strong>{' '}
                           ({formatShortDate(learningOverview.latestAttempt.finished_at)})
                         </span>
                       </div>
+                    </div>
 
+                    <div className="ws-readiness-body">
                       {/* Compact inline KPI pills */}
                       <div className="ws-kpi-strip">
                         <div className="ws-kpi-pill">
@@ -785,90 +828,95 @@ export default function StudentWorkspace({
                           </strong>
                         </div>
                       </div>
-                    </div>
 
-                    {/* Subtest Passing Grade Breakdown (TWK, TIU, TKP) */}
-                    {learningOverview.skdEval &&
-                      learningOverview.skdEval.checks.filter((c) => c.id !== 'TOTAL').length > 0 && (
-                        <div className="ws-subtest-grid">
-                          {learningOverview.skdEval.checks
-                            .filter((c) => c.id !== 'TOTAL')
-                            .map((chk) => {
-                              const pct =
-                                chk.max > 0
-                                  ? Math.min(100, Math.round((chk.score / chk.max) * 100))
-                                  : 0;
-                              const minPct =
-                                chk.min != null && chk.max > 0
-                                  ? Math.min(100, Math.round((chk.min / chk.max) * 100))
-                                  : null;
+                      {/* Subtest Passing Grade Breakdown (TWK, TIU, TKP) */}
+                      {learningOverview.skdEval &&
+                        learningOverview.skdEval.checks.filter((c) => c.id !== 'TOTAL').length >
+                          0 && (
+                          <div className="ws-subtest-grid">
+                            {learningOverview.skdEval.checks
+                              .filter((c) => c.id !== 'TOTAL')
+                              .map((chk) => {
+                                const pct =
+                                  chk.max > 0 && chk.score > 0
+                                    ? Math.min(100, Math.round((chk.score / chk.max) * 100))
+                                    : 0;
+                                const minPct =
+                                  chk.min != null && chk.max > 0
+                                    ? Math.min(100, Math.round((chk.min / chk.max) * 100))
+                                    : null;
 
-                              return (
-                                <div
-                                  key={chk.id}
-                                  className={`ws-subtest-item ${chk.ok ? 'is-ok' : 'is-gap'}`}
-                                >
-                                  <div className="ws-subtest-row">
-                                    <strong className="mono ws-subtest-name">{chk.label}</strong>
-                                    <strong className="mono ws-subtest-val">{chk.score}</strong>
-                                  </div>
-                                  <div className="ws-subtest-bar-track">
-                                    <div
-                                      className={`ws-subtest-bar-fill ${
-                                        chk.ok ? 'is-ok' : 'is-gap'
-                                      }`}
-                                      style={{ width: `${Math.max(5, pct)}%` }}
-                                    />
-                                    {minPct != null && (
-                                      <span
-                                        className="ws-subtest-threshold"
-                                        style={{ left: `${minPct}%` }}
-                                        title={`Ambang batas ${chk.label}: ${chk.min}`}
+                                return (
+                                  <div
+                                    key={chk.id}
+                                    className={`ws-subtest-item ${chk.ok ? 'is-ok' : 'is-gap'}`}
+                                  >
+                                    <div className="ws-subtest-row">
+                                      <strong className="mono ws-subtest-name">{chk.label}</strong>
+                                      <strong className="mono ws-subtest-val">{chk.score}</strong>
+                                    </div>
+                                    <div className="ws-subtest-bar-track">
+                                      <div
+                                        className={`ws-subtest-bar-fill ${
+                                          chk.ok ? 'is-ok' : 'is-gap'
+                                        }`}
+                                        style={{
+                                          width: chk.score > 0 ? `${Math.max(6, pct)}%` : '0%',
+                                        }}
                                       />
-                                    )}
+                                      {minPct != null && (
+                                        <span
+                                          className="ws-subtest-threshold"
+                                          style={{ left: `${minPct}%` }}
+                                          title={`Ambang batas ${chk.label}: ${chk.min}`}
+                                        />
+                                      )}
+                                    </div>
+                                    <span className="mono ws-subtest-min">
+                                      {chk.min != null
+                                        ? `${chk.ok ? 'Lulus' : 'Min'} ${chk.min}/${chk.max}`
+                                        : `Maks ${chk.max}`}
+                                    </span>
                                   </div>
-                                  <span className="mono ws-subtest-min">
-                                    {chk.min != null
-                                      ? `${chk.ok ? 'Lulus' : 'Min'} ${chk.min}/${chk.max}`
-                                      : `Maks ${chk.max}`}
-                                  </span>
-                                </div>
-                              );
-                            })}
-                        </div>
+                                );
+                              })}
+                          </div>
+                        )}
+
+                      {learningOverview.diagnosticNote && (
+                        <p className="ws-diagnostic-callout">{learningOverview.diagnosticNote}</p>
                       )}
 
-                    {learningOverview.diagnosticNote && (
-                      <p className="ws-diagnostic-callout">{learningOverview.diagnosticNote}</p>
-                    )}
-
-                    {/* Learning-First Actions */}
-                    <div className="ws-readiness-actions">
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        onClick={() => onOpenReview(learningOverview.latestAttempt)}
-                      >
-                        <BookOpen size={15} /> Evaluasi Pembahasan Terakhir
-                      </button>
-
-                      {learningOverview.nextUnlockedTryout ? (
+                      {/* Learning-First Actions */}
+                      <div className="ws-readiness-actions">
                         <button
                           type="button"
-                          className="btn btn-subtle"
-                          onClick={() => handleLaunchTryout(learningOverview.nextUnlockedTryout)}
+                          className="btn btn-primary"
+                          onClick={() => onOpenReview(learningOverview.latestAttempt)}
                         >
-                          <Play size={14} fill="currentColor" /> Latihan Paket Berikutnya
+                          <BookOpen size={15} /> Evaluasi Terakhir
                         </button>
-                      ) : learningOverview.repeatUnlockedTryout ? (
-                        <button
-                          type="button"
-                          className="btn btn-subtle"
-                          onClick={() => handleLaunchTryout(learningOverview.repeatUnlockedTryout)}
-                        >
-                          <RotateCcw size={14} /> Latihan Ulang
-                        </button>
-                      ) : null}
+
+                        {learningOverview.nextUnlockedTryout ? (
+                          <button
+                            type="button"
+                            className="btn btn-subtle"
+                            onClick={() => handleLaunchTryout(learningOverview.nextUnlockedTryout)}
+                          >
+                            <Play size={14} fill="currentColor" /> Latihan Baru
+                          </button>
+                        ) : learningOverview.repeatUnlockedTryout ? (
+                          <button
+                            type="button"
+                            className="btn btn-subtle"
+                            onClick={() =>
+                              handleLaunchTryout(learningOverview.repeatUnlockedTryout)
+                            }
+                          >
+                            <RotateCcw size={14} /> Latihan Ulang
+                          </button>
+                        ) : null}
+                      </div>
                     </div>
                   </section>
                 )}
@@ -949,7 +997,13 @@ export default function StudentWorkspace({
                                         <motion.div
                                           className={`ws-spark-bar ${tone}`}
                                           initial={{ height: 0 }}
-                                          animate={{ height: `${Math.max(8, Math.min(100, pct))}%` }}
+                                          animate={{
+                                            height:
+                                              att.score > 0
+                                                ? `${Math.max(8, Math.min(100, pct))}%`
+                                                : '0%',
+                                          }}
+                                          style={{ minHeight: att.score > 0 ? '6px' : '0px' }}
                                           transition={{ duration: 0.38, ease: 'easeOut' }}
                                           title={`${att.tryouts?.title || 'Tryout'}: Skor ${att.score}/${maxSc}`}
                                         />
@@ -1737,6 +1791,16 @@ export default function StudentWorkspace({
 
                   return (
                     <>
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-subtle btn-sm"
+                          onClick={() => setTab('overview')}
+                        >
+                          <ChevronLeft size={15} /> Kembali ke Ringkasan
+                        </button>
+                      </div>
+
                       {/* Hero Referral & Link Undangan */}
                       <section className="ws-panel ws-panel-strong ws-ref-hero">
                         <div
@@ -2184,14 +2248,13 @@ export default function StudentWorkspace({
           </AnimatePresence>
         </main>
 
-        {/* Mobile Bottom Tab Bar */}
+        {/* Mobile Bottom Tab Bar (4 Core Learning Tabs) */}
         <nav className="ws-bottom-nav" aria-label="Navigasi cepat mobile">
           {[
             { id: 'overview', label: 'Ringkasan', icon: LayoutDashboard },
             { id: 'catalog', label: 'Katalog', icon: BookOpen },
             { id: 'history', label: 'Evaluasi', icon: History },
             { id: 'leaderboard', label: 'Peringkat', icon: Trophy },
-            { id: 'materials', label: 'Bonus PDF', icon: Gift },
           ].map((item) => {
             const Icon = item.icon;
             const active = tab === item.id;

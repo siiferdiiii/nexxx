@@ -24,15 +24,9 @@ export function enterFullscreenSync() {
   try {
     if (el.requestFullscreen) {
       return el
-        .requestFullscreen({ navigationUI: 'hide' })
+        .requestFullscreen()
         .then(() => true)
-        .catch(() => {
-          // Coba ulang tanpa opsi navigationUI jika browser lama menolak
-          return el
-            .requestFullscreen()
-            .then(() => true)
-            .catch(() => false);
-        });
+        .catch(() => false);
     }
     if (el.webkitRequestFullscreen) {
       el.webkitRequestFullscreen();
@@ -48,10 +42,20 @@ export function exitFullscreenSafe() {
   if (typeof document === 'undefined') return Promise.resolve();
   try {
     if (document.fullscreenElement && document.exitFullscreen) {
-      return document.exitFullscreen().catch(() => {});
+      return document
+        .exitFullscreen()
+        .catch(() => {})
+        .finally(() => {
+          if (typeof window !== 'undefined') {
+            setTimeout(() => window.dispatchEvent(new Event('resize')), 80);
+          }
+        });
     }
     if (document.webkitFullscreenElement && document.webkitExitFullscreen) {
       document.webkitExitFullscreen();
+      if (typeof window !== 'undefined') {
+        setTimeout(() => window.dispatchEvent(new Event('resize')), 80);
+      }
     }
   } catch {
     // abaikan

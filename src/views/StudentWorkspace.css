@@ -1,5 +1,6 @@
 .ws-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: 264px 1fr;
   background: var(--bg-paper);
@@ -278,35 +279,63 @@
   color: var(--ink-secondary);
 }
 
-/* Primary Learning Readiness Card */
+/* Primary Learning Readiness Card (With Illustrated Banner Header) */
 .ws-readiness-card {
+  background: var(--bg-surface);
+  border: 1.5px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
   display: flex;
   flex-direction: column;
-  gap: 16px;
-  border-color: var(--line-strong);
   box-shadow: var(--shadow-sm);
 }
 
-.ws-eyebrow {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.05em;
-  color: var(--ink-muted);
-  text-transform: uppercase;
+.ws-readiness-banner {
+  min-height: 132px;
+}
+
+.ws-readiness-banner .tag-accent {
+  background: #FCEAE6;
+  color: #D9381E;
+}
+
+.ws-readiness-banner .tag-amber {
+  background: #FEF3DC;
+  color: #9A5B00;
+}
+
+.ws-readiness-banner .tag-emerald {
+  background: #E3F6EC;
+  color: #117A4B;
+}
+
+.ws-readiness-banner .tag-neutral {
+  background: rgba(255, 255, 255, 0.88);
+  color: #454852;
+  border-color: #DCD7CC;
+}
+
+.ws-readiness-banner-content {
+  max-width: 66%;
+  gap: 5px;
+}
+
+.ws-readiness-body {
+  padding: 16px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 13px;
 }
 
 .ws-readiness-empty-title {
-  font-size: clamp(18px, 2.3vw, 22px);
+  font-size: clamp(17.5px, 2.3vw, 22px);
   font-weight: 800;
   letter-spacing: -0.02em;
-  margin-top: 4px;
 }
 
 .ws-readiness-note {
   font-size: 13.5px;
   color: var(--ink-secondary);
-  margin-top: 4px;
   max-width: 62ch;
 }
 
@@ -316,34 +345,12 @@
   flex-wrap: wrap;
 }
 
-.ws-readiness-top {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-
-.ws-readiness-score-block {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
-.ws-readiness-badges {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
 .ws-score-hero-line {
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  gap: 7px;
   flex-wrap: wrap;
-  margin-top: 3px;
+  margin-top: 2px;
 }
 
 .ws-score-hero-val {
@@ -351,23 +358,28 @@
   font-weight: 800;
   letter-spacing: -0.04em;
   line-height: 1;
+  color: #121316;
 }
 
 .ws-score-hero-max {
   font-size: 15px;
   font-weight: 700;
-  color: var(--ink-muted);
+  color: #555965;
 }
 
-.ws-score-caption {
-  font-size: 12.5px;
-  color: var(--ink-secondary);
-  margin-top: 2px;
+.ws-banner-caption {
+  font-size: 12px;
+  color: #454852;
+  line-height: 1.35;
+}
+
+.ws-banner-caption strong {
+  color: #121316;
 }
 
 .ws-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(3, minmax(96px, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 8px;
 }
 
@@ -1015,13 +1027,13 @@
     position: fixed;
     left: 0;
     right: 0;
-    bottom: 0;
+    bottom: var(--vv-bottom-offset, 0px);
     z-index: 55;
     background: var(--bg-surface);
     border-top: 1.5px solid var(--line-strong);
     padding: 6px 8px calc(6px + env(safe-area-inset-bottom, 0px));
     display: grid;
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 4px;
   }
 
@@ -1082,13 +1094,22 @@
     width: 100%;
   }
 
-  .ws-readiness-card {
-    gap: 13px;
+  .ws-readiness-banner {
+    min-height: 122px;
   }
 
-  .ws-readiness-top {
-    flex-direction: column;
-    gap: 12px;
+  .ws-readiness-banner .tag {
+    font-size: 10.5px;
+    padding: 3px 8px;
+  }
+
+  .ws-readiness-banner-content {
+    max-width: 66%;
+  }
+
+  .ws-readiness-body {
+    padding: 14px;
+    gap: 11px;
   }
 
   .ws-kpi-strip {
@@ -1119,13 +1140,23 @@
 
   .ws-readiness-actions {
     width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .ws-readiness-actions .btn {
-    flex: 1 1 auto;
     min-height: 42px;
-    padding: 9px 12px;
-    font-size: 13.5px;
+    padding: 9px 11px;
+    font-size: 13px;
+    gap: 6px;
+  }
+
+  .ws-readiness-actions .btn:first-child {
+    flex: 1 1 auto;
+  }
+
+  .ws-readiness-actions .btn:last-child {
+    flex: 0 1 auto;
   }
 
   .ws-ref-hero-body {
